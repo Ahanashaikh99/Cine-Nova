@@ -4,9 +4,11 @@ Cine-Nova is a movie and TV discovery web app with an Express API. It combines
 TMDb catalog data with Firebase accounts, personal favorites and watchlists,
 movie recommendations, and community reviews.
 
-The frontend uses native HTML, CSS, and JavaScript modules. The backend serves
-both the API and the web app, so there is no separate frontend installation,
-build step, or development server.
+The main frontend uses native HTML, CSS, and JavaScript modules. The backend serves
+both the API and the web app, so the standard local setup needs no separate frontend
+installation, build step, or development server. An optional Vite workflow also
+supports the app and the team's preserved React demo; see the
+[frontend development instructions](frontend/README.md#optional-vite-workflow).
 
 ## Contents
 
@@ -416,7 +418,7 @@ See [the account guide](backend/docs/accounts.md#removed-tmdb-connection-flow).
 ```text
 Cine-Nova/
   README.md                  Feature summary and startup guide
-  docker-compose.yml         Backend-only container setup
+  docker-compose.yml         Backend API and frontend development containers
   backend/
     server.js                Main Express server and frontend hosting
     .env.example             Configuration template
@@ -441,6 +443,9 @@ Cine-Nova/
     social-auth.mjs          Google and phone SDK integration
     phone-auth.mjs           Phone verification screen
     styles.css               App stylesheet
+    vite.config.js           Optional Vite entries and API proxy
+    react-demo.html          Entry point for the preserved React demo
+    src/                     Team React demo source
 ```
 
 Session tokens use memory and `sessionStorage` for the current tab. Language and
@@ -506,21 +511,24 @@ is not currently included in `package.json`. It is not part of the standard
 
 ## Docker and deployment
 
-The current Compose setup builds only `backend` and maps host port `5001` to
-container port `5000`. Its build context does **not** include the sibling frontend,
-so this container does not provide the complete web app at `/app/`.
-
-For the backend container, from the repository root:
+Compose runs the backend API at `http://localhost:5001` and the Vite frontend at
+`http://localhost:3000`. The frontend proxies `/api` requests to `backend:5000`
+inside the Compose network. From the repository root:
 
 ```sh
-docker compose up --build backend
+docker compose up --build backend frontend
 ```
 
 Compose reads `backend/.env`, but credential files such as `serviceAccountKey.json`
 are excluded from the image. A container needs its own mounted credential/ADC setup
 for Firebase; a host-only credential path is not automatically available inside it.
-Use the local startup instructions for the complete web app. Full web deployment
-requires bundling the frontend and configuring the hosting origin and Firebase domains.
+The backend image still uses only the `backend` build context, so its `/app/` route
+does not include the sibling frontend. Use port 3000 with Compose, or the standard
+local setup at `http://localhost:5001/app/`.
+
+The Compose frontend runs Vite's development server. This is a development setup,
+not a production deployment. Production hosting must serve the app and API, supply
+server credentials, and configure the hosting origin and Firebase authorized domains.
 
 ## Detailed documentation
 

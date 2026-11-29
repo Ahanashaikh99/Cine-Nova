@@ -17,8 +17,28 @@ npm start
 ```
 
 Open http://localhost:5001/app/. Restart an existing backend process after updating
-the project. There is no frontend build or separate development server. Opening
+the project. This setup needs no frontend build or separate development server. Opening
 index.html directly from the filesystem will not work; the app uses the backend's origin.
+
+## Optional Vite workflow
+
+Keep the backend running, then run from a second terminal at the repository root:
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 3000
+```
+
+Open `http://localhost:3000/` for the complete app. Vite forwards `/api` requests to
+`http://127.0.0.1:5001`; set `API_PROXY_TARGET` in the shell when the backend uses
+another address. Server credentials stay in `backend/.env`.
+
+The team's React source remains in `src/` and is available at
+`http://localhost:3000/react-demo.html`. Its original setup notes are preserved in
+[REACT-DEMO.md](REACT-DEMO.md). Both HTML entries are included in `npm run build`.
+`npm run preview -- --port 3000` previews the build with the same API proxy;
+the backend must still be running. `npm run lint` checks the React/Vite JavaScript.
 
 ## Features
 
@@ -112,6 +132,8 @@ for cache, pagination, and coverage details.
 - `pagination.mjs`: groups API pages for the selected display size.
 - `preferences.mjs`: supported metadata languages, safe defaults, and worldwide trending selection.
 - `styles.css`: app stylesheet.
+- `vite.config.js`: optional development/preview API proxy and build entries.
+- `react-demo.html` and `src/`: the team's preserved React demo.
 
 Firebase session tokens are kept in memory and sessionStorage for the current tab;
 TMDb application credentials stay on the server. Only metadata preferences use
@@ -123,5 +145,7 @@ verification should cover both real public catalog requests and mocked account
 flows without creating accounts or changing external lists.
 
 The local web app is served from a sibling `frontend` directory. The existing
-backend-only Docker image does not bundle this directory; use the local run command
-above for the web app. No site has been published or hosted.
+backend-only Docker image does not bundle this directory. Compose runs a separate
+frontend container at `http://localhost:3000/` with an API proxy to the backend.
+See the [container setup](../README.md#docker-and-deployment) for configuration.
+No site has been published or hosted.

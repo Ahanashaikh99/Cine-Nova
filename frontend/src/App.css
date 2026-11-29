@@ -1,0 +1,37 @@
+.header {
+  padding: 24px 32px;
+  border-bottom: 1px solid #2a2d3a;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 28px;
+  color: #f5c518;
+}
+
+.header p {
+  margin: 4px 0 0;
+  color: #9aa0b4;
+}
+
+.main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 32px;
+}
+
+.section {
+  margin-bottom: 32px;
+}
+
+.section h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.placeholder {
+  padding: 24px;
+  border: 1px dashed #3a3f52;
+  border-radius: 8px;
+  color: #9aa0b4;
+}
