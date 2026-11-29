@@ -1,5 +1,5 @@
 const express = require('express');
-const tmdb = require('../clients/tmdbClient');
+const tmdb = require('../tmdbClient');
 const { HttpError } = require('../middleware/errorHandler');
 
 // Titles need at least this many votes when `min_rating` is used.

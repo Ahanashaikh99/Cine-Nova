@@ -1,399 +1,828 @@
 {
   "info": {
     "name": "Movie App Backend (TMDb)",
-    "description": "Filters demo (movie only). Start the server first (docker compose up --build, http://localhost:5001). If you use another port, replace 5001 in the request URLs.",
+    "description": "Search, filters and movie details demo (movie only). Start the server first (docker compose up --build, http://localhost:5001). If you use another port, replace 5001 in the request URLs.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Health check",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/health",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "health"
-          ]
-        }
-      }
-    },
-    {
-      "name": "Genres - movie",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/genres",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "genres"
-          ],
-          "query": [
-            {
-              "key": "type",
-              "value": "movie"
+      "name": "Health",
+      "description": "GET /api/health - server and Firestore connectivity check",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/health",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "health"
+              ]
             }
-          ]
+          }
         }
-      }
+      ]
     },
     {
-      "name": "Discover - default (popular movies)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ]
+      "name": "Genres",
+      "description": "GET /api/genres - genre IDs and names for the filter UI",
+      "item": [
+        {
+          "name": "Genres - movie",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/genres",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "genres"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "movie"
+                }
+              ]
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "name": "Discover - slide example (genre+year+rating+sort)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
+      "name": "Search",
+      "description": "GET /api/search - search movies by title. Change the search_query / search_year collection variables to try other values.",
+      "item": [
+        {
+          "name": "Search - basic",
+          "event": [
             {
-              "key": "genre",
-              "value": "28"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.equal(true));",
+                  "pm.test('Pagination fields', () => ['page', 'total_pages', 'total_results'].forEach(k => pm.expect(body[k]).to.be.a('number')));",
+                  "pm.test('Results have movie fields', () => {",
+                  "  pm.expect(body.results).to.be.an('array');",
+                  "  body.results.forEach(m => ['id', 'title', 'overview', 'poster_url', 'release_date', 'vote_average', 'genre_ids'].forEach(k => pm.expect(m).to.have.property(k)));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/search?query={{search_query}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "{{search_query}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search - page 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.equal(true));",
+                  "pm.test('Pagination fields', () => ['page', 'total_pages', 'total_results'].forEach(k => pm.expect(body[k]).to.be.a('number')));",
+                  "pm.test('Results have movie fields', () => {",
+                  "  pm.expect(body.results).to.be.an('array');",
+                  "  body.results.forEach(m => ['id', 'title', 'overview', 'poster_url', 'release_date', 'vote_average', 'genre_ids'].forEach(k => pm.expect(m).to.have.property(k)));",
+                  "});",
+                  "pm.test('page is 2', () => pm.expect(body.page).to.equal(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/search?query={{search_query}}&page=2",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "{{search_query}}"
+                },
+                {
+                  "key": "page",
+                  "value": "2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search - year",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is true', () => pm.expect(body.success).to.equal(true));",
+                  "pm.test('Pagination fields', () => ['page', 'total_pages', 'total_results'].forEach(k => pm.expect(body[k]).to.be.a('number')));",
+                  "pm.test('Results have movie fields', () => {",
+                  "  pm.expect(body.results).to.be.an('array');",
+                  "  body.results.forEach(m => ['id', 'title', 'overview', 'poster_url', 'release_date', 'vote_average', 'genre_ids'].forEach(k => pm.expect(m).to.have.property(k)));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/search?query={{search_query}}&year={{search_year}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "{{search_query}}"
+                },
+                {
+                  "key": "year",
+                  "value": "{{search_year}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - empty query (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is false with an error message', () => { pm.expect(body.success).to.equal(false); pm.expect(body.error).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/search?query=",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - page out of range (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "const body = pm.response.json();",
+                  "pm.test('success is false with an error message', () => { pm.expect(body.success).to.equal(false); pm.expect(body.error).to.be.a('string'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/search?query={{search_query}}&page=501",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "query",
+                  "value": "{{search_query}}"
+                },
+                {
+                  "key": "page",
+                  "value": "501"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Discover",
+      "description": "GET /api/discover - filters, sort and pagination",
+      "item": [
+        {
+          "name": "Discover - default (popular movies)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - slide example (genre+year+rating+sort)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "genre",
+                  "value": "28"
+                },
+                {
+                  "key": "year",
+                  "value": "2023"
+                },
+                {
+                  "key": "min_rating",
+                  "value": "7"
+                },
+                {
+                  "key": "sort",
+                  "value": "popularity"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - genre (Action AND Adventure)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "genre",
+                  "value": "28,12"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - genre (Action OR Comedy)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "genre",
+                  "value": "28|35"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - year",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "2023"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - rating 8+ sorted by rating",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "min_rating",
+                  "value": "8"
+                },
+                {
+                  "key": "sort",
+                  "value": "vote_average"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - newest first",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "release_date"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - page 2",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Discover - combined filters (movie)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "movie"
+                },
+                {
+                  "key": "genre",
+                  "value": "878"
+                },
+                {
+                  "key": "year",
+                  "value": "2022"
+                },
+                {
+                  "key": "min_rating",
+                  "value": "7"
+                },
+                {
+                  "key": "sort",
+                  "value": "popularity"
+                },
+                {
+                  "key": "order",
+                  "value": "desc"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - invalid sort (expect 400)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "hacked"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - rating out of range (expect 400)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "min_rating",
+                  "value": "11"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - tv not supported yet (expect 400)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/discover",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "discover"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "tv"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Details",
+      "description": "GET /api/detail/:id - summary, ratings, cast, crew and trailers. The movie ID is taken from /api/discover before each request.",
+      "item": [
+        {
+          "name": "Details - movie",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Use the first movie from /api/discover, so no specific movie ID is hard-coded",
+                  "pm.sendRequest('http://localhost:5001/api/discover', (err, res) => {",
+                  "  if (err || res.code !== 200) throw new Error('Could not get a movie ID from /api/discover');",
+                  "  pm.collectionVariables.set('movie_id', res.json().results[0].id);",
+                  "});"
+                ]
+              }
             },
             {
-              "key": "year",
-              "value": "2023"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "pm.test('Same movie as requested', () => pm.expect(body.id).to.equal(Number(pm.collectionVariables.get('movie_id'))));",
+                  "pm.test('Summary and ratings', () => {",
+                  "  pm.expect(body.title).to.be.a('string');",
+                  "  pm.expect(body.overview).to.be.a('string');",
+                  "  pm.expect(body.vote_average).to.be.a('number');",
+                  "  pm.expect(body.vote_count).to.be.a('number');",
+                  "});",
+                  "pm.test('Genres, cast, crew and trailers are arrays', () => ['genres', 'cast', 'crew', 'trailers'].forEach(k => pm.expect(body[k]).to.be.an('array')));",
+                  "pm.test('Cast is sorted by billing order', () => body.cast.forEach((c, i) => { if (i > 0 && c.order != null && body.cast[i - 1].order != null) pm.expect(c.order).to.be.at.least(body.cast[i - 1].order); }));",
+                  "pm.test('Crew members have a job', () => body.crew.forEach(c => pm.expect(c.job).to.be.a('string')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/detail/{{movie_id}}",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "detail",
+                "{{movie_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Details - Spanish",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Use the first movie from /api/discover, so no specific movie ID is hard-coded",
+                  "pm.sendRequest('http://localhost:5001/api/discover', (err, res) => {",
+                  "  if (err || res.code !== 200) throw new Error('Could not get a movie ID from /api/discover');",
+                  "  pm.collectionVariables.set('movie_id', res.json().results[0].id);",
+                  "});"
+                ]
+              }
             },
             {
-              "key": "min_rating",
-              "value": "7"
-            },
-            {
-              "key": "sort",
-              "value": "popularity"
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Title is a string', () => pm.expect(pm.response.json().title).to.be.a('string'));"
+                ]
+              }
             }
-          ]
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/detail/{{movie_id}}?language=es-ES",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "detail",
+                "{{movie_id}}"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "es-ES"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - details invalid id (expect 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Error message', () => pm.expect(pm.response.json().error).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/detail/abc",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "detail",
+                "abc"
+              ]
+            }
+          }
+        },
+        {
+          "name": "ERROR - details movie not found (expect 404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Error message', () => pm.expect(pm.response.json().error).to.match(/Movie not found/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/detail/999999999",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "detail",
+                "999999999"
+              ]
+            }
+          }
         }
-      }
+      ]
     },
     {
-      "name": "Discover - genre (Action AND Adventure)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "genre",
-              "value": "28,12"
+      "name": "Other",
+      "description": "Requests that do not belong to a single route",
+      "item": [
+        {
+          "name": "ERROR - unknown route (expect 404)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:5001/api/unknown",
+              "protocol": "http",
+              "host": [
+                "localhost"
+              ],
+              "port": "5001",
+              "path": [
+                "api",
+                "unknown"
+              ]
             }
-          ]
+          }
         }
-      }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "search_query",
+      "value": "star"
     },
     {
-      "name": "Discover - genre (Action OR Comedy)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "genre",
-              "value": "28|35"
-            }
-          ]
-        }
-      }
+      "key": "search_year",
+      "value": "2020"
     },
     {
-      "name": "Discover - year",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "year",
-              "value": "2023"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Discover - rating 8+ sorted by rating",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "min_rating",
-              "value": "8"
-            },
-            {
-              "key": "sort",
-              "value": "vote_average"
-            },
-            {
-              "key": "order",
-              "value": "desc"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Discover - newest first",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "sort",
-              "value": "release_date"
-            },
-            {
-              "key": "order",
-              "value": "desc"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Discover - page 2",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "page",
-              "value": "2"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "Discover - combined filters (movie)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "type",
-              "value": "movie"
-            },
-            {
-              "key": "genre",
-              "value": "878"
-            },
-            {
-              "key": "year",
-              "value": "2022"
-            },
-            {
-              "key": "min_rating",
-              "value": "7"
-            },
-            {
-              "key": "sort",
-              "value": "popularity"
-            },
-            {
-              "key": "order",
-              "value": "desc"
-            },
-            {
-              "key": "page",
-              "value": "1"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "ERROR - invalid sort (expect 400)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "sort",
-              "value": "hacked"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "ERROR - rating out of range (expect 400)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "min_rating",
-              "value": "11"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "ERROR - tv not supported yet (expect 400)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/discover",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "discover"
-          ],
-          "query": [
-            {
-              "key": "type",
-              "value": "tv"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "name": "ERROR - unknown route (expect 404)",
-      "request": {
-        "method": "GET",
-        "url": {
-          "raw": "http://localhost:5001/api/unknown",
-          "protocol": "http",
-          "host": [
-            "localhost"
-          ],
-          "port": "5001",
-          "path": [
-            "api",
-            "unknown"
-          ]
-        }
-      }
+      "key": "movie_id",
+      "value": ""
     }
   ]
 }

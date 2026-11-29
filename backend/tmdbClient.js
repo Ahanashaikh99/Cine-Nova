@@ -58,6 +58,7 @@ function validateResponse(data, kind) {
   if (kind === 'detail' && (
     !validMovie(data) || !Array.isArray(data.genres) || !data.genres.every(validNamedItem) ||
     !Array.isArray(data.credits?.cast) || !data.credits.cast.every(validNamedItem) ||
+    (data.credits.crew !== undefined && (!Array.isArray(data.credits.crew) || !data.credits.crew.every(validNamedItem))) ||
     !Array.isArray(data.videos?.results) || !data.videos.results.every(v =>
       v && typeof v.type === 'string' && typeof v.site === 'string' && typeof v.key === 'string')
   )) badResponse();
@@ -184,6 +185,7 @@ function createTmdbClient({
         ...movieSummary(data), runtime: data.runtime ?? null, tagline: data.tagline ?? '',
         genres: data.genres.map(({id, name}) => ({id, name})),
         cast: data.credits.cast.map(({id, name, character, profile_path, order}) => ({id, name, character, profile_path: profile_path ?? null, order})),
+        crew: (data.credits.crew ?? []).map(({id, name, job, department, profile_path}) => ({id, name, job, department, profile_path: profile_path ?? null})),
         trailers, trailer: trailers[0] ?? null,
       };
     },

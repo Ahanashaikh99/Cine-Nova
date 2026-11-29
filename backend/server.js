@@ -9,6 +9,7 @@ const { db } = require("./config/firebase");
 const searchRouter = require("./routes/search");      // Vritika (Task 4)
 const discoverRouter = require("./routes/discover");  // Suzuki (Task 4/5)
 const genresRouter = require("./routes/genres");      // Suzuki (Task 4/5)
+const detailsRouter = require("./routes/detail");    // Suzuki (Task 6)
 
 // Error Handlers (Suzuki)
 const { notFound, errorHandler } = require("./middleware/errorHandler");
@@ -27,6 +28,7 @@ app.get("/", (req, res) => {
       search: "/api/search?query=avatar&page=1",
       discover: "/api/discover?genre=28&year=2023",
       genres: "/api/genres",
+      detail: "/api/detail/550",
     },
   });
 });
@@ -45,6 +47,7 @@ app.get("/api/health", async (req, res) => {
 app.use("/api/search", searchRouter);
 app.use("/api/discover", discoverRouter);
 app.use("/api/genres", genresRouter);
+app.use("/api/detail", detailsRouter);
 
 // 404 & Central Error Handling Middleware
 app.use(notFound);
