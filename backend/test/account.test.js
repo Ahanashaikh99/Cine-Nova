@@ -104,4 +104,3 @@ test('Account malformed responses and upstream errors cannot expose tokens or up
   const { client } = clientFixture(() => json({ success: false, status_code: 34, status_message: 'user-session' }));
   await assert.rejects(() => client.addFavorite(42, 'user-session', { media_type: 'movie', media_id: 10, favorite: true }), error => error.code === 'UPSTREAM_REJECTED');
 });
-
