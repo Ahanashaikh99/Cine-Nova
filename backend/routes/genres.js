@@ -4,7 +4,7 @@ const { HttpError } = require('../middleware/errorHandler');
 
 const GENRE_LISTS = {
   movie: (client, options) => client.getGenres(options),
-  // tv: (client, options) => client.getTvGenres(options),
+  tv: (client, options) => client.getTvGenres(options),
 };
 
 /** Treat an empty query value (e.g. "?language=") as "not provided". */
@@ -22,7 +22,7 @@ function createGenresRouter(client = tmdb) {
    * GET /api/genres
    * Genre list used to build the filter UI. Use the returned IDs in GET /api/discover?genre=...
    *
-   * @param {'movie'} [req.query.type='movie'] - Media type (movie only for now)
+   * @param {'movie'|'tv'} [req.query.type='movie'] - Media type
    * @param {string} [req.query.language='en-US'] - Language of the genre names, e.g. en-US, ja-JP
    * @returns {{genres: {id: number, name: string}[]}} 200 - Genre IDs and names
    * @throws {HttpError} 400 - Invalid query parameter

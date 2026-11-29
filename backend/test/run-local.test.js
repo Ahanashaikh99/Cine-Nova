@@ -20,9 +20,14 @@ test('explicit dependency cache locations are respected on both platforms', () =
 test('launch arguments preserve project paths and include the full test suite', () => {
   const project = path.resolve(__dirname, '..');
   const deps = path.join(project, 'dependency folder');
-  assert.deepEqual(taskArgs('start', project, deps), [path.join(project, 'examples/server.js')]);
-  assert.deepEqual(taskArgs('dev', project, deps), [path.join(deps, 'node_modules/nodemon/bin/nodemon.js'), path.join(project, 'examples/server.js')]);
-  assert.deepEqual(taskArgs('test', project, deps), ['--test', path.join(project, 'test/run-local.test.js'), path.join(project, 'test/tmdbClient.test.js')]);
+  assert.deepEqual(taskArgs('start', project, deps), [path.join(project, 'server.js')]);
+  assert.deepEqual(taskArgs('dev', project, deps), [path.join(deps, 'node_modules/nodemon/bin/nodemon.js'), path.join(project, 'server.js')]);
+  const tests = taskArgs('test', project, deps);
+  assert.equal(tests[0], '--test');
+  for (const file of ['test/account.test.js', 'test/auth.test.js', 'test/run-local.test.js', 'test/tmdbClient.test.js', 'tests/search.test.js']) {
+    assert.ok(tests.includes(path.join(project, file)), `${file} must run`);
+  }
+  assert.equal(new Set(tests).size, tests.length);
   assert.deepEqual(taskArgs('verify:live', project, deps), [path.join(project, 'scripts/verify-live.js')]);
   assert.deepEqual(taskArgs('test:postman', project, deps), [path.join(project, 'scripts/run-postman.js')]);
 });
