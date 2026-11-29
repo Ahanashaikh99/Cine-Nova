@@ -70,7 +70,7 @@ function Trending() {
               <p>
                 {movie.release_date ? movie.release_date.slice(0, 4) : 'TBA'}
                 {' · '}
-                {movie.vote_average != null ? movie.vote_average.toFixed(1) : 'N/A'} / 10
+                {movie.vote_count > 0 && movie.vote_average != null ? movie.vote_average.toFixed(1) + ' / 10' : 'Not rated'}
               </p>
             </article>
           ))}
