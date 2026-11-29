@@ -1,8 +1,7 @@
-// The six official UN languages, plus Japanese and Korean, for catalog metadata.
 export const LANGUAGES = [
   ['en-US', 'English'], ['ko-KR', 'Korean'], ['ja-JP', 'Japanese'],
   ['ar-SA', 'Arabic'], ['zh-CN', 'Chinese'], ['fr-FR', 'French'],
-  ['ru-RU', 'Russian'], ['es-ES', 'Spanish'],
+  ['ru-RU', 'Russian'], ['es-ES', 'Spanish'], ['hi-IN', 'Hindi'],
 ];
 export const normalizeLanguage = value => LANGUAGES.some(([code]) => code === value) ? value : 'en-US';
 export function featuredCollection(window = 'week', type = 'movie') {

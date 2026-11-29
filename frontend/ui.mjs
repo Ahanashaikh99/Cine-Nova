@@ -29,6 +29,12 @@ export function poster(item, type = 'movie', { removeFrom, reason = false, userR
   const src = imageUrl(item.poster_path || item.profile_path);
   const href = route(`/${type}/${item.id}`);
   const meta = type === 'person' ? item.known_for_department || 'Film & television' : `${year(item) || 'Date TBA'} · ${type === 'tv' ? 'TV show' : 'Movie'}`;
+  let recommendation = '';
+  if (reason && item.recommendation_basis === 'trending') recommendation = 'Trending this week on TMDb';
+  else if (reason && item.reasons?.length) {
+    const seed = item.reasons[0];
+    recommendation = seed.relations?.includes('genre') ? `Shares a genre with ${seed.title}` : `Because you saved ${seed.title}`;
+  }
   return `<article class="poster-card"><div class="poster-art"><a href="${escape(href)}" aria-label="View ${escape(name)}">
     ${src ? `<img src="${escape(src)}" alt="" loading="lazy" decoding="async">` : `<span class="poster-fallback">${icon(type === 'person' ? 'star' : 'film')}<span>${escape(name)}</span></span>`}
     </a>${type !== 'person' ? `<span class="score">${icon('star')}${rating(item.vote_average)}</span>
@@ -36,7 +42,7 @@ export function poster(item, type = 'movie', { removeFrom, reason = false, userR
     <a class="card-title" href="${escape(href)}">${escape(name)}</a><p class="card-meta">${escape(meta)}</p>
     ${keywordSearch && item.match_reasons?.length ? `<p class="recommendation-reason">Matched: ${escape(item.match_reasons.map(reason => ({ keyword: 'Setting / theme', overview: 'Description', title: 'Title' })[reason]).filter(Boolean).join(' · '))}</p>${item.matched_overview ? `<details class="recommendation-reason"><summary>Matching description</summary><p>${escape(item.matched_overview)}</p></details>` : ''}` : ''}
     ${userRating ? `<p class="recommendation-reason">Your TMDB rating: ${rating(item.rating)} / 10</p>` : ''}
-    ${reason && item.reasons?.length ? `<p class="recommendation-reason">Because you saved ${escape(item.reasons[0].title)}</p>` : ''}</article>`;
+    ${recommendation ? `<p class="recommendation-reason">${escape(recommendation)}</p>` : ''}</article>`;
 }
 export const grid = (items, type = 'movie', options) => `<div class="poster-grid${options?.paged ? ' paged-grid' : ''}">${items.map(item => poster(item, item.media_type === 'tv' ? 'tv' : type, options)).join('')}</div>`;
 export function empty(title, description, action = '') {

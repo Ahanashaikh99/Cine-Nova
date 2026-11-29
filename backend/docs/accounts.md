@@ -125,7 +125,7 @@ Caller-supplied `uid`, `userId`, `account_id`, and `session_id` are rejected.
 | GET | `/api/account/favorite/tv` | Member's favorite TV shows |
 | GET | `/api/account/watchlist/movies` | Member's movie watchlist |
 | GET | `/api/account/watchlist/tv` | Member's TV watchlist |
-| GET | `/api/account/recommendations` | Movie recommendations from this member's saved lists |
+| GET | `/api/account/recommendations` | Movie and TV recommendations from this member's saved lists |
 
 Example bodies:
 

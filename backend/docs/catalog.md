@@ -14,6 +14,8 @@ and Firestore for member-owned collections. See the [account setup guide](accoun
 | Movie/TV acting and crew credits | `/api/people/192/credits` | `getPersonCredits(id, options)` |
 | TV search | `/api/tv/search?query=Dark` | `searchTv(query, options)` |
 | TV details | `/api/tv/70523` | `getTvDetails(id, options)` |
+| Similar TV shows | `/api/tv/70523/similar` | `getSimilarTv(id, options)` |
+| TV recommendations | `/api/tv/70523/recommendations` | `getTvRecommendations(id, options)` |
 | Daily trending movies | `/api/movies/trending?time_window=day` | `getTrendingMovies('day', options)` |
 | Weekly trending movies | `/api/movies/trending?time_window=week` | `getTrendingMovies('week', options)` |
 | Popular regional releases | `/api/movies/popular?region=KR` | `getRegionalPopularMovies(options)` |
@@ -142,7 +144,7 @@ one TMDb request. Official trailers take priority; if no trailers are available,
 the response contains `trailers: []` and `trailer: null`. Dedicated season and
 episode detail endpoints are outside this implementation.
 
-## Movie recommendations from my favorites and watchlist
+## Movie and TV recommendations from my favorites and watchlist
 
 ```http
 GET /api/account/recommendations?source=all&language=ko-KR&page=1&page_size=20
@@ -152,7 +154,7 @@ Authorization: Bearer FIREBASE_ID_TOKEN
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `source` | `all` | Choose `all`, `favorites`, or `watchlist` as the seed source |
-| `language` | `en-US` | Language of movie metadata |
+| `language` | `en-US` | Language of movie and TV metadata |
 | `page` | 1 | Page within the generated candidate list, 1-500 |
 | `page_size` | 20 | Results per page, 1-50 |
 
@@ -163,23 +165,34 @@ Cine-Nova login returns 401.
 
 ### Recommendation algorithm
 
-1. Read the member's **movie** favorites and movie watchlist, newest additions
-   first. TV favorites are not converted into movie preference signals.
-2. Read at most five pages from each list and choose up to ten seed movies.
-   With `source=all`, alternate between lists so one list cannot dominate selection.
-3. Fetch the first page of both TMDb Recommendations and Similar for each seed.
-   Run at most four related-movie requests concurrently. A recommendation request
-   makes at most 20 upstream calls in total; source lists are read from Firestore.
-4. Exclude movies found in either loaded saved list and deduplicate candidates.
+1. Read movie favorites, TV favorites, movie watchlist, and TV watchlist, newest
+   additions first. All four lists contribute to saved-title exclusions.
+2. Read at most five pages from each list and choose up to ten seed titles across
+   the selected sources. Alternate sources and media types during selection.
+3. Fetch the first page of both TMDb Recommendations and Similar for each seed,
+   using the movie or TV endpoints according to its media type.
+   Run at most four related-title requests concurrently, up to 20 related-title
+   calls in total. Source lists are read from Firestore.
+4. Exclude saved titles and deduplicate candidates by **media type and ID**.
+   A movie and a TV show with the same numeric ID remain separate titles.
 5. Give more weight to candidates supported by multiple seeds, and weight
    favorites more strongly than watchlist entries. For a zero-based result `rank`,
    accumulate `sourceWeight * relationWeight / (60 + rank + 1)`.
    Favorite signals have weight 2 and watchlist signals have weight 1.
    Recommendation relations have weight 1 and similar relations have weight 0.5.
    With `source=watchlist`, every seed has source weight 1 even if also favorited.
-6. Break score ties by vote count, then movie ID.
+6. If a media type has no remaining candidates and the member has a seed title,
+   search that catalog for the three strongest matching genres across the seeds.
+   Shared genres such as Drama use the same ID. For example, a science fiction
+   movie maps to the TV category Sci-Fi & Fantasy. Rank discoveries by genre
+   weight and their position in TMDb's popularity results.
+7. If genre discovery yields no unseen matches, use that type's weekly trending
+   feed. The card identifies it as a trending pick. These two steps use at most
+   one Discover and one Trending request per missing type.
+8. Alternate the ranked movie and TV lists before pagination. If one list runs
+   out, continue with the other.
 
-The algorithm combines TMDb related-movie results and exposes its reasoning; it
+The algorithm combines TMDb related-title results and exposes its reasoning; it
 does not train a separate model. `total_results` and `total_pages` describe the
 candidates collected for this request. Each page request reads the current saved
 lists again, so changes to those lists or upstream results can change ordering
@@ -187,16 +200,20 @@ between page requests.
 
 ### Response metadata and limits
 
-Each result adds these fields to the existing movie summary:
+Each result retains its movie or TV summary, including `media_type`. Movie titles
+use `title` and `release_date`; TV titles use `name` and `first_air_date`.
+Recommendation scores and reasons are added to both:
 
 ```json
 {
   "id": 100,
+  "media_type": "movie",
   "title": "Recommended movie",
   "recommendation_score": 0.04918033,
   "reasons": [
     {
       "id": 550,
+      "media_type": "movie",
       "title": "Seed movie",
       "sources": ["favorites"],
       "relations": ["recommendation", "similar"]
@@ -205,21 +222,27 @@ Each result adds these fields to the existing movie summary:
 }
 ```
 
-- `based_on`: selected seed movies and their source lists.
-- `reason: "EMPTY_SOURCE"`: the selected source has no movies, so results are empty.
-  The server does not replace them with trending movies labeled as personalized results.
+- `based_on`: selected seed titles, their media types, and source lists. The seed's
+  display name is always in `title`, including TV seeds, for consistent attribution.
+- `reason: "EMPTY_SOURCE"`: the selected sources have no saved titles, so results
+  are empty. Trending titles are not substituted as personalized recommendations.
 - `reason: "NO_MATCHES"`: seeds exist, but no candidates remain after exclusions.
-- `partial`: true if a saved list exceeds the read limit or some related-movie requests fail.
-- `library`: pages read, upstream page counts, and `truncated` status for each saved list.
-- `exclusions_complete`: true if both saved lists were fully read. If either exceeds
-  five pages, it is false; **movies saved on unread pages may appear in recommendations**.
-- `failed_requests`: number of failed related-movie requests. Partial failures return
-  the remaining results. If all related requests fail, or a source account list
-  cannot be read, the endpoint returns an error.
+- Genre matches have a `genre` relation to their saved title. Weekly picks have
+  `recommendation_basis: "trending"` and an empty `reasons` array.
+- `partial`: true if a saved list exceeds the read limit or a catalog request fails.
+- `library`: pages read, page counts, and `truncated` status for each saved list.
+  `favorites` and `watchlist` describe movie lists; `tv_favorites` and `tv_watchlist`
+  describe TV lists.
+- `exclusions_complete`: true if all four saved lists were fully read. If any exceeds
+  five pages, it is false; **titles saved on unread pages may appear in recommendations**.
+- `failed_requests`: number of failed related-title, Discover, and Trending requests.
+  Available results are returned on partial failure. If all related-title requests
+  fail and no fallback yields results, or a source list cannot be read, the endpoint returns an error.
 
 Personalized responses use `Cache-Control: no-store` and are never stored in the
-shared cache. Only public Recommendations/Similar responses for seed movies
-reuse the existing public movie cache.
+shared cache. Public TMDb responses reuse the catalog cache.
+The home page requests up to six results; My library supports the existing
+20/40/60-item pagination. Saving a movie or TV show on the home page refreshes For you.
 
 ## Verification and official documentation
 
@@ -230,6 +253,7 @@ routes. Live TMDb/Firebase verification requires separately configured credentia
 - [TV search](https://developer.themoviedb.org/reference/search-tv), [TV details](https://developer.themoviedb.org/reference/tv-series-details)
 - [Trending](https://developer.themoviedb.org/reference/trending-movies), [now playing](https://developer.themoviedb.org/reference/movie-now-playing-list), [upcoming](https://developer.themoviedb.org/reference/movie-upcoming-list)
 - [Recommendations](https://developer.themoviedb.org/reference/movie-recommendations), [similar movies](https://developer.themoviedb.org/reference/movie-similar)
+- [TV recommendations](https://developer.themoviedb.org/reference/tv-series-recommendations), [similar TV shows](https://developer.themoviedb.org/reference/tv-series-similar)
 
 ## Keyword search
 

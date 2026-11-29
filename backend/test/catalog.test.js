@@ -29,6 +29,7 @@ function bodyFor(url) {
   if (path.endsWith('/combined_credits')) return credits;
   if (path.endsWith('/person/30')) return personDetail;
   if (path.endsWith('/search/tv')) return page(tv);
+  if (/\/tv\/\d+\/(recommendations|similar)$/.test(path)) return page(tv);
   if (path.endsWith('/tv/20')) return tvDetail;
   if (path.endsWith('/genre/tv/list')) return { genres: [{ id: 10765, name: 'Sci-Fi & Fantasy' }] };
   if (path.includes('/trending/tv/') || path.endsWith('/tv/on_the_air') || path.endsWith('/discover/tv')) return page(tv);
@@ -118,6 +119,28 @@ test('day/week trending, regional now-playing/upcoming and per-movie recommendat
   assert.equal(calls.length, 7);
 });
 
+test('TV related-title results retain TV metadata and cache independently from movies, pages and languages', async () => {
+  const { client, calls } = fixture(url => json(url.pathname.includes('/movie/') ? page(movie)
+    : { ...page(tv), results: [tv, { ...tv, id: 21, adult: true }] }));
+  const recommendations = await client.getTvRecommendations(20, { page: 2, language: 'ko-KR' });
+  assert.equal(recommendations.results.length, 1);
+  assert.equal(recommendations.results[0].media_type, 'tv');
+  assert.equal(recommendations.results[0].name, 'Series');
+  assert.equal(recommendations.results[0].first_air_date, '2020-01-01');
+  recommendations.results[0].name = 'Mutated';
+  assert.equal((await client.getTvRecommendations(20, { page: 2, language: 'ko-KR' })).results[0].name, 'Series');
+  assert.equal(calls.length, 1);
+  await client.getSimilarTv(20, { page: 2, language: 'ko-KR' });
+  await client.getTvRecommendations(20, { page: 1, language: 'ko-KR' });
+  await client.getTvRecommendations(20, { page: 2, language: 'en-US' });
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls.slice(0, 2).map(call => call.url.pathname), ['/3/tv/20/recommendations', '/3/tv/20/similar']);
+  assert.equal(calls[0].url.searchParams.get('page'), '2');
+  assert.equal(calls[0].url.searchParams.get('language'), 'ko-KR');
+  assert.equal((await client.getMovieRecommendations(20, { page: 2, language: 'ko-KR' })).results[0].media_type, 'movie');
+  assert.equal(calls.length, 5);
+});
+
 test('catalog validates every input before network access', async () => {
   const { client, calls } = fixture();
   for (const action of [
@@ -127,6 +150,8 @@ test('catalog validates every input before network access', async () => {
     () => client.getTvDetails(20, { language: '../../' }), () => client.getTrendingMovies('month'),
     () => client.getNowPlayingMovies({ region: ['KR'] }), () => client.getUpcomingMovies({ region: 'korea' }),
     () => client.getSimilarMovies(true), () => client.getMovieRecommendations(10, { page: 501 }),
+    () => client.getSimilarTv('../20'), () => client.getTvRecommendations(20, { page: 501 }),
+    () => client.getTvRecommendations(20, { language: 'invalid' }), () => client.getSimilarTv(20, { session_id: 'private' }),
     () => client.getTrendingMovies('day', { session_id: 'stolen' }),
     () => client.getRegionalPopularMovies(), () => client.getRegionalPopularMovies({ region: ['KR'] }),
     () => client.getRegionalPopularMovies({ region: 'kr' }), () => client.getRegionalPopularMovies({ region: 'KR', time_window: 'day' }),
@@ -211,7 +236,7 @@ test('all catalog HTTP routes reach real client methods and reject invalid route
   const base = `http://127.0.0.1:${server.address().port}/api`;
   for (const path of ['/people/search?query=Actor', '/people/30', '/people/30/credits', '/tv/search?query=Dark&first_air_date_year=2020', '/tv/20',
     '/movies/trending?time_window=day', '/movies/trending?time_window=week', '/movies/popular?region=JP&language=ja-JP', '/movies/now-playing?region=KR', '/movies/upcoming?region=KR',
-    '/movies/10/similar', '/movies/10/recommendations', '/movies/10',
+    '/movies/10/similar', '/movies/10/recommendations', '/movies/10', '/tv/20/similar', '/tv/20/recommendations',
     '/tv/trending?time_window=week', '/tv/now-playing?page=2', '/tv/upcoming',
     '/discover?type=tv&genre=10765&year=2026&sort=release_date', '/genres?type=tv&language=ko-KR']) {
     const result = await fetch(base + path);

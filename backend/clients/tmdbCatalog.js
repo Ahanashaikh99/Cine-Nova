@@ -3,7 +3,8 @@ const { searchSort } = require('./searchSort');
 
 const CATALOG_METHODS = ['searchPeople', 'getPersonDetails', 'getPersonCredits', 'searchTv', 'getTvDetails',
   'getTrendingMovies', 'getRegionalPopularMovies', 'getNowPlayingMovies', 'getUpcomingMovies', 'getSimilarMovies', 'getMovieRecommendations',
-  'getMovieReviews', 'getTvReviews', 'getTrendingTv', 'getNowPlayingTv', 'getUpcomingTv', 'discoverTv', 'getTvGenres'];
+  'getMovieReviews', 'getTvReviews', 'getTrendingTv', 'getNowPlayingTv', 'getUpcomingTv', 'discoverTv', 'getTvGenres',
+  'getTvRecommendations', 'getSimilarTv'];
 
 function createCatalogMethods({ request, number, language, optionsObject, invalid, badResponse, movieSummary, searchPages }) {
   const id = value => number(value, 'ID', 1, 2147483647, true);
@@ -110,6 +111,8 @@ function createCatalogMethods({ request, number, language, optionsObject, invali
       return tvList(`/trending/tv/${timeWindow}`, paging(options));
     },
     getNowPlayingTv: (options = {}) => tvList('/tv/on_the_air', paging(options)),
+    getTvRecommendations: (seriesId, options = {}) => tvList(`/tv/${id(seriesId)}/recommendations`, paging(options)),
+    getSimilarTv: (seriesId, options = {}) => tvList(`/tv/${id(seriesId)}/similar`, paging(options)),
     async getUpcomingTv(options = {}) {
       const params = paging(options);
       const tomorrow = new Date();

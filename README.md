@@ -6,15 +6,28 @@ favorites, recommendations, and community reviews.
 ## Features
 
 - Search movies, TV shows, and people by title, name, or keyword.
-- Browse daily/weekly trending titles, now-playing movies, and upcoming releases.
+- Browse daily/weekly movie and TV trends, now-playing movies, and upcoming releases.
 - View title details, trailers, cast, actor biographies, and filmographies.
 - Filter by genre, year, and rating; sort by relevance, popularity, or rating.
 - Sign up and sign in with email/password, Google, or phone through Firebase.
-- Save movie/TV favorites and watchlists, and get personalized movie recommendations.
+- Save movies and TV shows to your favorites and watchlist.
 - Create, edit, and delete reviews and ratings; read TMDb reviews and load more in batches of 10.
-- Browse metadata in eight languages and choose 20, 40, or 60 items per page.
+- Browse catalog metadata in nine languages, including Hindi, and choose 20, 40, or 60 items per page.
 
 Member data is stored per Firebase user. No TMDb account connection is required.
+
+## How titles are selected
+
+- **Trending movies and Trending TV shows** each show up to six titles in the order
+  returned by TMDb's worldwide trending feed for that media type. Each list defaults
+  to **This week**. Choose **Today** to see the daily ranking for that list.
+  The language setting changes the catalog text when translations are available.
+- **For you** uses up to ten titles from your favorites and watchlist to find related
+  titles on TMDb. If either movies or TV shows have no direct matches, Cine-Nova
+  looks for that type in the genres you saved. If no genre matches are available,
+  it shows weekly trending picks labeled on the card. Favorites carry twice the weight of watchlist entries.
+  The home page shows up to six picks, alternating movies and TV shows when both
+  are available. Sign in and save a title to get started.
 
 ## Tech stack
 
