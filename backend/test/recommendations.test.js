@@ -7,19 +7,25 @@ const { createAccountRouter } = require('../routes/account');
 const { AuthError } = require('../services/authService');
 
 const movie = id => ({ id, title: `Movie ${id}`, vote_count: id, media_type: 'movie' });
-const page = (ids, totalPages = 1) => ({ page: 1, total_pages: totalPages, total_results: ids.length, results: ids.map(movie) });
-function fixture({ lists = { favorites: [1], watchlist: [2] }, handler = () => page([100, 101]) } = {}) {
+const tv = id => ({ id, name: `Series ${id}`, vote_count: id, media_type: 'tv' });
+const page = (ids, totalPages = ids.length ? 1 : 0, mediaType = 'movie') => ({ page: 1, total_pages: totalPages, total_results: ids.length, results: ids.map(mediaType === 'tv' ? tv : movie) });
+function fixture({ lists = { favorites: [1], watchlist: [2] }, tvLists = { favorites: [], watchlist: [] },
+  handler = () => page([100, 101]), tvHandler = () => page([200, 201], 1, 'tv'), catalog = {} } = {}) {
   const accountCalls = [];
   const relatedCalls = [];
   const library = { async list(uid, field, mediaType, options) {
-    assert.equal(mediaType, 'movie');
-    accountCalls.push({ uid, field, options });
+    assert.ok(['movie', 'tv'].includes(mediaType));
+    accountCalls.push({ uid, field, mediaType, options });
     const type = field === 'favorite' ? 'favorites' : 'watchlist';
-    return typeof lists === 'function' ? lists(uid, type, options) : page(lists[type]);
+    const selectedLists = mediaType === 'tv' ? tvLists : lists;
+    return typeof selectedLists === 'function' ? selectedLists(uid, type, options) : page(selectedLists[type], undefined, mediaType);
   } };
-  const client = Object.fromEntries(['getMovieRecommendations', 'getSimilarMovies'].map(method => [method, async (id, options) => {
-    relatedCalls.push({ method, id, options }); return handler(id, method, options);
+  const client = Object.fromEntries(['getMovieRecommendations', 'getSimilarMovies', 'getTvRecommendations', 'getSimilarTv'].map(method => [method, async (id, options) => {
+    const mediaType = method.includes('Tv') ? 'tv' : 'movie';
+    relatedCalls.push({ method, id, mediaType, options });
+    return (mediaType === 'tv' ? tvHandler : handler)(id, method, options);
   }]));
+  Object.assign(client, { getTrendingMovies: () => page([]), getTrendingTv: () => page([]), ...catalog });
   return { service: createRecommendationService({ client, library }), library, accountCalls, relatedCalls };
 }
 
@@ -43,7 +49,7 @@ test('all pages within the source budget contribute to exclusions, even when onl
   const data = await service.recommend('alice', { source: 'favorites' });
   assert.deepEqual(data.results.map(m => m.id), [101]);
   assert.ok(relatedCalls.every(call => call.id === 1));
-  assert.equal(accountCalls.length, 3);
+  assert.equal(accountCalls.length, 5);
   assert.equal(data.library.watchlist.pages_read, 2);
 });
 
@@ -69,7 +75,7 @@ test('different users and a changed saved list never reuse personalized results'
   assert.equal((await service.recommend('bob')).results[0].id, 102);
   aliceId = 3;
   assert.equal((await service.recommend('alice')).results[0].id, 103);
-  assert.equal(accountCalls.length, 6);
+  assert.equal(accountCalls.length, 12);
 });
 
 test('empty selected lists produce explicit empty results and never fetch unrelated trending films', async () => {
@@ -84,25 +90,30 @@ test('empty selected lists produce explicit empty results and never fetch unrela
 test('source pages, seed count and simultaneous TMDb requests are bounded and truncation is explicit', async () => {
   let active = 0;
   let maximum = 0;
+  const handler = async (_id, method) => {
+    maximum = Math.max(maximum, ++active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    return page([5000], 1, method.includes('Tv') ? 'tv' : 'movie');
+  };
   const { service, accountCalls, relatedCalls } = fixture({
     lists: (_uid, type, options) => page(Array.from({ length: 20 }, (_, i) => (type === 'favorites' ? 0 : 1000) + options.page * 20 + i), 100),
-    handler: async () => {
-      maximum = Math.max(maximum, ++active);
-      await new Promise(resolve => setTimeout(resolve, 2));
-      active--;
-      return page([5000]);
-    },
+    tvLists: (_uid, type, options) => page(Array.from({ length: 20 }, (_, i) => (type === 'favorites' ? 0 : 1000) + options.page * 20 + i), 100, 'tv'),
+    handler, tvHandler: handler,
   });
   const data = await service.recommend('alice');
-  assert.equal(accountCalls.length, MAX_SOURCE_PAGES * 2);
+  assert.equal(accountCalls.length, MAX_SOURCE_PAGES * 4);
   assert.equal(relatedCalls.length, MAX_SEEDS * 2);
   assert.ok(maximum <= CONCURRENCY);
   assert.equal(data.based_on.length, MAX_SEEDS);
   assert.ok(data.based_on.some(seed => seed.sources.includes('favorites')));
   assert.ok(data.based_on.some(seed => seed.sources.includes('watchlist')));
+  assert.ok(data.based_on.some(seed => seed.media_type === 'movie'));
+  assert.ok(data.based_on.some(seed => seed.media_type === 'tv'));
   assert.equal(data.partial, true);
   assert.equal(data.exclusions_complete, false);
   assert.equal(data.library.favorites.truncated, true);
+  assert.equal(data.library.tv_favorites.truncated, true);
 });
 
 test('partial recommendation failures are disclosed; total upstream failure and account failure are errors', async () => {
@@ -147,5 +158,104 @@ test('personalized HTTP endpoint uses the verified user, rejects identity overri
   assert.ok(accountCalls.every(call => call.uid === 'alice'));
   assert.equal((await fetch(base + '?uid=bob', { headers: { Authorization: 'Bearer alice' } })).status, 400);
   assert.equal((await fetch(base + '?page=1&page=2', { headers: { Authorization: 'Bearer alice' } })).status, 400);
-  assert.equal(accountCalls.length, 2);
+  assert.equal(accountCalls.length, 4);
+});
+
+test('TV-only libraries use TV related-title methods and honor the selected source', async () => {
+  const { service, relatedCalls } = fixture({ lists: { favorites: [], watchlist: [] }, tvLists: { favorites: [1], watchlist: [2] },
+    tvHandler: id => page([1, 2, id + 100, id + 100], 1, 'tv') });
+  for (const [source, expectedSeeds] of [['all', [1, 2]], ['favorites', [1]], ['watchlist', [2]]]) {
+    const data = await service.recommend('alice', { source });
+    assert.deepEqual(data.based_on.map(item => item.id), expectedSeeds);
+    assert.ok(data.based_on.every(item => item.media_type === 'tv' && item.title === `Series ${item.id}`));
+    assert.deepEqual(data.results.map(item => item.id).sort((a, b) => a - b), expectedSeeds.map(id => id + 100));
+    assert.ok(data.results.every(item => item.media_type === 'tv' && item.name));
+    assert.equal(data.library.tv_favorites.pages_read, 1);
+  }
+  assert.ok(relatedCalls.every(call => call.mediaType === 'tv'));
+});
+
+test('matching movie and TV IDs remain separate in saved exclusions, seeds, candidates and reasons', async () => {
+  const { service } = fixture({ lists: { favorites: [1], watchlist: [2] }, tvLists: { favorites: [1], watchlist: [3] },
+    handler: () => page([1, 2, 3, 100, 100]), tvHandler: () => page([1, 2, 3, 100, 100], 1, 'tv') });
+  const data = await service.recommend('alice');
+  const key = item => `${item.media_type}:${item.id}`;
+  assert.deepEqual(new Set(data.results.map(key)), new Set(['movie:3', 'movie:100', 'tv:2', 'tv:100']));
+  assert.deepEqual(new Set(data.based_on.map(key)), new Set(['movie:1', 'movie:2', 'tv:1', 'tv:3']));
+  assert.deepEqual(data.results.map(item => item.media_type), ['movie', 'tv', 'movie', 'tv']);
+  for (const item of data.results) assert.ok(item.reasons.every(reason => reason.media_type === item.media_type));
+});
+
+test('mixed pages alternate ranked movie and TV results without losing or duplicating titles', async () => {
+  const ids = Array.from({ length: 9 }, (_, i) => i + 100);
+  const { service } = fixture({ lists: { favorites: [1, 2, 3, 4], watchlist: [] }, tvLists: { favorites: [1], watchlist: [] },
+    handler: () => page(ids), tvHandler: () => page(ids, 1, 'tv') });
+  const full = await service.recommend('alice', { page_size: 50 });
+  const home = await service.recommend('alice', { page_size: 6 });
+  assert.deepEqual(home.results.map(item => item.media_type), ['movie', 'tv', 'movie', 'tv', 'movie', 'tv']);
+  const pages = [];
+  for (let number = 1; number <= 4; number++) pages.push(...(await service.recommend('alice', { page: number, page_size: 5 })).results);
+  assert.deepEqual(pages, full.results);
+  assert.equal(new Set(pages.map(item => `${item.media_type}:${item.id}`)).size, 18);
+});
+
+test('TV upstream failures preserve movie results and disclose the incomplete recommendations', async () => {
+  const { service } = fixture({ lists: { favorites: [1], watchlist: [] }, tvLists: { favorites: [1], watchlist: [] },
+    tvHandler: () => { throw new AuthError(502, 'UPSTREAM_FAILURE', 'TV provider unavailable'); } });
+  const data = await service.recommend('alice');
+  assert.equal(data.partial, true);
+  assert.equal(data.failed_requests, 2);
+  assert.ok(data.results.length > 0 && data.results.every(item => item.media_type === 'movie'));
+});
+
+test('one saved media type produces a mixed feed by discovering related genres in the other catalog', async () => {
+  for (const type of ['movie', 'tv']) {
+    const isMovie = type === 'movie';
+    const opposite = isMovie ? 'tv' : 'movie';
+    const genre = isMovie ? 878 : 10765;
+    const mapped = isMovie ? [10765] : [878, 14];
+    const savedList = (_uid, field) => {
+      const data = page(field === 'favorites' ? [7] : [], undefined, type);
+      return { ...data, results: data.results.map(item => ({ ...item, genre_ids: [genre] })) };
+    };
+    const catalog = { [isMovie ? 'discoverTv' : 'discoverMovies']: async options => {
+      assert.deepEqual(options.genreIds, mapped);
+      assert.equal(options.language, 'hi-IN');
+      const data = page([7, 7, 8, 9], 1, opposite);
+      return { ...data, results: data.results.map(item => ({ ...item, genre_ids: [mapped[0]] })) };
+    } };
+    const empty = { favorites: [], watchlist: [] };
+    const { service } = fixture({ lists: isMovie ? savedList : empty, tvLists: isMovie ? empty : savedList, catalog });
+    const result = await service.recommend('alice', { language: 'hi-IN', page_size: 4 });
+    assert.deepEqual(result.results.map(item => item.media_type), ['movie', 'tv', 'movie', 'tv']);
+    const matches = result.results.filter(item => item.media_type === opposite);
+    assert.deepEqual(matches.map(item => item.id), [7, 8]);
+    assert.deepEqual(matches[0].reasons[0], { ...result.based_on[0], relations: ['genre'] });
+    assert.equal(result.partial, false);
+  }
+});
+
+test('missing genres use labeled weekly picks, excluding titles saved in any list', async () => {
+  const calls = [];
+  const { service } = fixture({ tvLists: { favorites: [], watchlist: [200] },
+    catalog: { getTrendingTv: (period, options) => {
+      calls.push([period, options.language]);
+      return page([200, 201, 201, 202], 1, 'tv');
+    } } });
+  const data = await service.recommend('alice', { source: 'favorites', language: 'ko-KR' });
+  assert.deepEqual(calls, [['week', 'ko-KR']]);
+  const shows = data.results.filter(item => item.media_type === 'tv');
+  assert.deepEqual(shows.map(item => item.id), [201, 202]);
+  assert.ok(shows.every(item => item.recommendation_basis === 'trending' && !item.reasons.length));
+  assert.equal(data.partial, false);
+});
+
+test('an empty selected source never loads weekly picks', async () => {
+  const calls = [];
+  const trending = () => { calls.push('trending'); return page([999]); };
+  const { service } = fixture({ lists: { favorites: [], watchlist: [1] },
+    catalog: { getTrendingTv: trending, getTrendingMovies: trending } });
+  const result = await service.recommend('alice', { source: 'favorites' });
+  assert.equal(result.reason, 'EMPTY_SOURCE');
+  assert.deepEqual(calls, []);
 });

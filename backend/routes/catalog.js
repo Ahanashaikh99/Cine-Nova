@@ -31,6 +31,8 @@ function createCatalogRouter(client = tmdb) {
   router.get('/tv/now-playing', async (req, res) => res.json(await client.getNowPlayingTv(query(req, ['page', 'language']))));
   router.get('/tv/upcoming', async (req, res) => res.json(await client.getUpcomingTv(query(req, ['page', 'language']))));
   router.get('/tv/:id/reviews', async (req, res) => res.json(await client.getTvReviews(req.params.id, query(req, ['page', 'language', 'limit']))));
+  router.get('/tv/:id/recommendations', async (req, res) => res.json(await client.getTvRecommendations(req.params.id, query(req, ['page', 'language']))));
+  router.get('/tv/:id/similar', async (req, res) => res.json(await client.getSimilarTv(req.params.id, query(req, ['page', 'language']))));
   router.get('/tv/:id', async (req, res) => res.json(await client.getTvDetails(req.params.id, query(req, ['language']))));
   // Named routes precede /movies/:id so "upcoming" is never treated as an ID.
   router.get('/movies/trending', async (req, res) => {

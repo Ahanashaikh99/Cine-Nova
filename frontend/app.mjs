@@ -17,6 +17,7 @@ let socialClient;
 let socialPreparation;
 let toastTimer;
 let reviewContext;
+let homeRecommendationVersion = 0;
 let preferences = { language: 'en-US', pageSize: 20 };
 try {
   const saved = JSON.parse(localStorage.getItem('cinenova.preferences') || '{}');
@@ -85,18 +86,75 @@ function showAuth(mode = 'login') {
 }
 function publicError(error) { return `<div class="notice error" role="alert">${e(friendlyError(error))} ${button('Try again', 'retry', 'secondary')}</div>`; }
 
-async function home(params, get) {
-  const window = params.window === 'day' ? 'day' : 'week';
-  const featuredFeed = featuredCollection(window);
-  const [trending, current] = await Promise.allSettled([
+function homeTrendingTools(type, periods) {
+  const current = periods[type];
+  const links = [['day', 'Today'], ['week', 'This week']].map(([value, label]) => {
+    const next = { ...periods, [type]: value };
+    const href = route('/', { window: next.movie, tv_window: next.tv });
+    return `<a id="period-${type}-${value}" data-trending-period href="${e(href)}"${current === value ? ' class="active" aria-current="true"' : ''}>${label}</a>`;
+  });
+  const browse = route('/browse', { type: type === 'tv' ? 'tv' : undefined, window: current });
+  return `<div class="section-tools"><div class="segmented" role="group" aria-label="${type === 'tv' ? 'TV' : 'Movie'} trending period">${links.join('')}</div><a class="text-link" href="${e(browse)}">Explore all ↗</a></div>`;
+}
+
+async function home(params, get, version) {
+  const featuredFeed = featuredCollection(params.window);
+  const tvFeed = featuredCollection(params.tv_window ?? params.window, 'tv');
+  const periods = { movie: featuredFeed.params.time_window, tv: tvFeed.params.time_window };
+  const [trending, tvTrending] = await Promise.allSettled([
     get(endpoint(featuredFeed.path, featuredFeed.params)),
-    get(endpoint('/movies/now-playing')),
+    get(endpoint(tvFeed.path, tvFeed.params)),
   ]);
   if (trending.status === 'rejected') throw trending.reason;
   const movies = trending.value.results;
   const featured = movies.find(movie => movie.backdrop_path) || movies[0];
   const hero = featured ? `<section class="hero" aria-label="Featured film">${imageUrl(featured.backdrop_path) ? `<img class="hero-image" src="${e(imageUrl(featured.backdrop_path, 'w1280'))}" alt="" fetchpriority="high">` : ''}<div class="hero-copy"><p class="eyebrow">${icon('film')} IN THE SPOTLIGHT</p><div class="hero-meta"><span>${e(year(featured))}</span><span>Movie</span><span>${icon('star')}${rating(featured.vote_average)} on TMDB</span></div><h2>${e(featured.title)}</h2><p class="hero-summary">${e(featured.overview || 'Discover the story behind this trending film.')}</p><div class="hero-actions">${link('Explore the film', route(`/movie/${featured.id}`), 'white')}${button(`${icon('plus')} Watchlist`, 'save', 'glass', `data-type="movie" data-id="${featured.id}" data-field="watchlist" data-value="true"`)}</div></div><span class="hero-caption">A story worth discovering</span></section>` : empty('The next story is on its way.', 'There are no trending films to show right now.');
-  return `<div class="container page" style="padding-top:0"><header class="intro"><div><p class="eyebrow">A WORLD OF STORIES. ONE PLACE TO FIND YOURS.</p><h1>A little escape.<br><span>A lasting feeling.</span></h1></div><p class="intro-note">Discover something new.<br>Rediscover something you love.</p></header>${hero}<section class="section"><div class="section-heading"><div><h2>${e(featuredFeed.title)}</h2><p>${e(featuredFeed.description)}</p></div><div class="section-tools"><div class="segmented" aria-label="Trending period"><a class="${window === 'day' ? 'active' : ''}" href="#/?window=day">Today</a><a class="${window === 'week' ? 'active' : ''}" href="#/?window=week">This week</a></div><a class="text-link" href="#/browse">Explore all <span>↗</span></a></div></div>${grid(movies.slice(0, 6))}</section><section class="section"><div class="section-heading"><div><h2>Made for the big screen.</h2><p>Now playing around the world.</p></div><a class="text-link" href="#/browse?collection=now-playing">See all ↗</a></div>${current.status === 'fulfilled' ? grid(current.value.results.slice(0, 6)) : publicError(current.reason)}</section><aside class="editorial-banner"><div><p class="eyebrow">A COLLECTION THAT’S ENTIRELY YOU</p><h2>Good stories deserve<br>a place to stay.</h2><p>Save your favorites. Find what comes next.</p></div>${link('Make yourself at home ↗', '#/library')}</aside></div>`;
+  const signedIn = Boolean(api.getSession());
+  const tvResults = tvTrending.status === 'fulfilled'
+    ? tvTrending.value.results.length ? grid(tvTrending.value.results.slice(0, 6), 'tv')
+      : empty('No trending TV shows yet.', 'Check back soon for more stories.')
+    : publicError(tvTrending.reason);
+  const html = `<div class="container page" style="padding-top:0">
+    <header class="intro"><div><p class="eyebrow">A WORLD OF STORIES. ONE PLACE TO FIND YOURS.</p><h1>A little escape.<br><span>A lasting feeling.</span></h1></div><p class="intro-note">Discover something new.<br>Rediscover something you love.</p></header>
+    ${hero}
+    <section class="section" aria-labelledby="home-movies-heading">
+      <div class="section-heading"><div><h2 id="home-movies-heading">Trending movies</h2><p>${e(featuredFeed.description)}</p></div>
+        ${homeTrendingTools('movie', periods)}
+      </div>${grid(movies.slice(0, 6))}
+    </section>
+    <section class="section" aria-labelledby="home-tv-heading">
+      <div class="section-heading"><div><h2 id="home-tv-heading">Trending TV shows</h2><p>${e(tvFeed.description)}</p></div>${homeTrendingTools('tv', periods)}</div>
+      ${tvResults}
+    </section>
+    <section class="section" aria-labelledby="home-for-you-heading">
+      <div class="section-heading"><div><h2 id="home-for-you-heading">For you</h2><p>Contents inspired by your favorites and watchlist.</p></div>${signedIn ? '<a class="text-link" href="#/library?tab=recommendations">Explore all ↗</a>' : ''}</div>
+      <div id="home-recommendations" aria-busy="${signedIn}">${signedIn ? '<p class="muted" role="status">Finding your next favorite…</p>' : empty('A space for your kind of story.', 'Sign in and save movies or TV shows to get recommendations inspired by you.', button('Sign in', 'login'))}</div>
+    </section>
+  </div>`;
+  return { html, after: signedIn ? () => loadHomeRecommendations(get, version) : undefined };
+}
+
+async function loadHomeRecommendations(get, version) {
+  const host = document.querySelector('#home-recommendations');
+  if (!host || version !== renderVersion || !api.getSession()) return;
+  const requestVersion = ++homeRecommendationVersion;
+  const isCurrent = () => version === renderVersion && requestVersion === homeRecommendationVersion;
+  host.setAttribute('aria-busy', 'true');
+  try {
+    const data = await get(endpoint('/account/recommendations', { source: 'all', page: 1, page_size: 6 }), { auth: true });
+    if (!isCurrent()) return;
+    const notices = [];
+    if (data.partial) notices.push('Some recommendations may be missing.');
+    if (data.exclusions_complete === false) notices.push('Some saved titles may still appear.');
+    const notice = notices.length ? `<div class="notice">${notices.join(' ')}</div>` : '';
+    const noMatches = data.reason === 'NO_MATCHES';
+    host.innerHTML = notice + (data.results.length ? grid(data.results, 'movie', { reason: true })
+      : empty(noMatches ? 'More stories are on their way.' : 'Your next favorite starts with you.',
+        noMatches ? 'Try saving another movie or TV show to discover more recommendations.' : 'Save movies or TV shows to your favorites or watchlist to inspire recommendations.',
+        link('Explore movies', '#/browse') + ' ' + link('Explore TV shows', '#/browse?type=tv', 'secondary')));
+  } catch (error) {
+    if (isCurrent()) host.innerHTML = publicError(error) + (error.status === 401 ? button('Sign in', 'login', 'secondary') : '');
+  } finally { if (isCurrent()) host.setAttribute('aria-busy', 'false'); }
 }
 
 async function browse(params, get) {
@@ -205,7 +263,7 @@ async function person(id, get) {
 async function library(params, get) {
   const size = selectedPageSize(params);
   const intro = heading('YOUR OWN LITTLE CINEMA', 'Keep what moves you.', 'The stories you love. The ones you’ll love next.');
-  if (!api.getSession()) return page(`${intro}${empty('A space for your kind of story.', 'Sign in to save films, build your watchlist, and find recommendations inspired by you.', button('Sign in', 'login'))}`);
+  if (!api.getSession()) return page(`${intro}${empty('A space for your kind of story.', 'Sign in to save movies and TV shows, build your watchlist, and find recommendations inspired by you.', button('Sign in', 'login'))}`);
   const tab = ['watchlist', 'favorite', 'recommendations', 'reviews'].includes(params.tab) ? params.tab : 'watchlist';
   const type = params.type === 'tv' ? 'tv' : 'movie';
   const tabs = `<nav class="tabs" aria-label="Your library">${Object.entries({ watchlist: 'Watchlist', favorite: 'Favorites', recommendations: 'For you', reviews: 'My reviews' }).map(([key, label]) => `<a class="${key === tab ? 'active' : ''}" href="${route('/library', { tab: key, type })}">${label}</a>`).join('')}</nav>`;
@@ -221,17 +279,17 @@ async function library(params, get) {
     const path = tab === 'recommendations' ? endpoint('/account/recommendations', { source: params.source || 'all', page: number, page_size: 20 }) : endpoint(`/account/${tab}/${type === 'tv' ? 'tv' : 'movies'}`, { page: number });
     return get(path, { auth: true });
   }, params.page, size);
-  const partial = tab === 'recommendations' && (data.partial || data.exclusions_complete === false) ? '<div class="notice">These recommendations use part of your saved collection. Some saved films may still appear.</div>' : '';
-  return page(`${prefix}${controls}${listToolbar(`${Number(data.total_results).toLocaleString()} titles`, size)}${partial}${data.results.length ? grid(data.results, tab === 'recommendations' ? 'movie' : type, { paged: true, removeFrom: ['watchlist', 'favorite'].includes(tab) ? tab : undefined, reason: tab === 'recommendations' }) : empty(tab === 'recommendations' ? 'Your next favorite starts with you.' : 'A little room for something great.', tab === 'recommendations' ? 'Save a few movies to your favorites or watchlist to inspire recommendations.' : 'Explore a film or show and add it to your collection.', link('Explore movies', '#/browse'))}${pager(data, '/library', { ...params, tab, type })}`);
+  const partial = tab === 'recommendations' && (data.partial || data.exclusions_complete === false) ? '<div class="notice">These recommendations use part of your saved collection. Some saved titles may still appear.</div>' : '';
+  return page(`${prefix}${controls}${listToolbar(`${Number(data.total_results).toLocaleString()} titles`, size)}${partial}${data.results.length ? grid(data.results, tab === 'recommendations' ? 'movie' : type, { paged: true, removeFrom: ['watchlist', 'favorite'].includes(tab) ? tab : undefined, reason: tab === 'recommendations' }) : empty(tab === 'recommendations' ? 'Your next favorite starts with you.' : 'A little room for something great.', tab === 'recommendations' ? 'Save movies or TV shows to your favorites or watchlist to inspire recommendations.' : 'Explore a film or show and add it to your collection.', link('Explore movies', '#/browse') + ' ' + link('Explore TV shows', '#/browse?type=tv', 'secondary'))}${pager(data, '/library', { ...params, tab, type })}`);
 }
 
 async function account() {
   const session = api.getSession();
   if (!session) return page(`${heading('MAKE YOURSELF AT HOME', 'Your cinema starts here.', 'One account for your favorites, watchlist, and reviews.')}${empty('A few favorites. A world of possibility.', 'Sign in or create a Cine-Nova account to make this space yours.', button('Sign in', 'login') + ' ' + button('Create account', 'signup', 'secondary'))}`);
-  return page(`${heading('A SPACE THAT’S YOURS', 'Your account.', 'Keep your stories close, wherever you find them.')}<div class="account-grid"><section class="account-panel"><p class="eyebrow">CINE-NOVA ACCOUNT</p><h2>You’re right at home.</h2><p>${e(session.email || session.phoneNumber || 'Signed-in member')}</p><p>One account for your favorites, watchlist, reviews, and ratings.</p>${button('Sign out of all devices', 'logout', 'secondary')}</section><section class="account-panel"><p class="eyebrow">YOUR COLLECTION</p><h2>Every story, in one place.</h2><p>Save a film or show and find it here whenever you come back. Discover recommendations inspired by the movies you love.</p>${link('Open my library', '#/library')}</section></div>`);
+  return page(`${heading('A SPACE THAT’S YOURS', 'Your account.', 'Keep your stories close, wherever you find them.')}<div class="account-grid"><section class="account-panel"><p class="eyebrow">CINE-NOVA ACCOUNT</p><h2>You’re right at home.</h2><p>${e(session.email || session.phoneNumber || 'Signed-in member')}</p><p>One account for your favorites, watchlist, reviews, and ratings.</p>${button('Sign out of all devices', 'logout', 'secondary')}</section><section class="account-panel"><p class="eyebrow">YOUR COLLECTION</p><h2>Every story, in one place.</h2><p>Save a film or show and find it here whenever you come back. Discover recommendations inspired by the movies and TV shows you love.</p>${link('Open my library', '#/library')}</section></div>`);
 }
 
-async function render({ scroll = true } = {}) {
+async function render({ scroll = true, periodLinkId } = {}) {
   controller?.abort();
   pageCleanup?.();
   pageCleanup = null;
@@ -243,7 +301,7 @@ async function render({ scroll = true } = {}) {
   const { path, params } = locationState();
   const active = path === '/browse' && params.type === 'tv' ? 'tv' : path === '/browse' && params.collection === 'discover' ? 'categories' : path === '/' ? 'home' : path === '/browse' || path.startsWith('/movie/') ? 'browse' : path === '/library' ? 'library' : path.startsWith('/person/') ? 'person' : path.startsWith('/tv/') ? 'tv' : params.type;
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-  main.innerHTML = loading();
+  if (!periodLinkId) main.innerHTML = loading();
   main.setAttribute('aria-busy', 'true');
   document.title = 'Cine-Nova — Find your next feeling.';
   if (scroll) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -251,7 +309,7 @@ async function render({ scroll = true } = {}) {
   try {
     let result;
     const match = path.match(/^\/(movie|tv|person)\/([1-9]\d*)$/);
-    if (path === '/') result = await home(params, get);
+    if (path === '/') result = await home(params, get, version);
     else if (path === '/browse') result = await browse(params, get);
     else if (path === '/search') result = await search(params, get);
     else if (path === '/library') result = await library(params, get);
@@ -268,6 +326,7 @@ async function render({ scroll = true } = {}) {
     pageCleanup = result.cleanup;
     main.setAttribute('aria-busy', 'false');
     if (scroll) main.focus({ preventScroll: true });
+    if (periodLinkId) document.getElementById(periodLinkId)?.focus({ preventScroll: true });
     if (result.after) await result.after();
   } catch (error) {
     if (signal.aborted || version !== renderVersion) return;
@@ -311,6 +370,9 @@ document.addEventListener('click', async event => {
           control.setAttribute('aria-pressed', String(saved));
           control.setAttribute('aria-label', `${state.label}: ${control.closest('.poster-card').querySelector('.card-title').textContent}`);
         });
+        if (current.path === '/') {
+          void loadHomeRecommendations((url, options) => api.request(url, { ...options, signal: controller.signal }), version);
+        }
       }
     } else if (action === 'logout') {
       let failed = false;
@@ -433,5 +495,9 @@ languageSelect.addEventListener('change', () => {
   if (params.page && params.page !== '1') location.hash = route(path, { ...params, page: 1 });
   else render({ scroll: false });
 });
-window.addEventListener('hashchange', () => render());
+window.addEventListener('hashchange', () => {
+  const periodLink = document.activeElement?.closest('[data-trending-period]');
+  if (periodLink && periodLink.hash === location.hash) return render({ scroll: false, periodLinkId: periodLink.id });
+  return render();
+});
 render();
