@@ -35,3 +35,71 @@
   border-radius: 8px;
   color: #9aa0b4;
 }
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.section-header h2 {
+  margin: 0;
+}
+
+.toggle button {
+  padding: 6px 14px;
+  border: 1px solid #3a3f52;
+  background: transparent;
+  color: #9aa0b4;
+  cursor: pointer;
+}
+
+.toggle button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.toggle button:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: none;
+}
+
+.toggle button.active {
+  background: #f5c518;
+  border-color: #f5c518;
+  color: #12141c;
+  font-weight: 600;
+}
+
+.movie-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 20px;
+}
+
+.movie-card img,
+.no-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #1c1f2b;
+}
+
+.no-poster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9aa0b4;
+}
+
+.movie-card h3 {
+  margin: 8px 0 2px;
+  font-size: 15px;
+}
+
+.movie-card p {
+  margin: 0;
+  font-size: 13px;
+  color: #9aa0b4;
+}

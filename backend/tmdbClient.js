@@ -187,6 +187,14 @@ function createTmdbClient({
         trailers, trailer: trailers[0] ?? null,
       };
     },
+    async getTrendingMovies(options = {}) {
+      optionsObject(options, ['timeWindow', 'page', 'language']);
+      const timeWindow = options.timeWindow ?? 'week';
+      if (!['day', 'week'].includes(timeWindow)) invalid('timeWindow must be day or week');
+      return paginated(await request('/trending/movie/' + timeWindow, {
+        page: number(options.page ?? 1, 'page', 1, 500, true), language: language(options.language),
+      }, 'list'));
+    },
     getCacheStats() { return { ...counters, keys: liveKeys().length, ttlSeconds }; },
     clearCache() { generation++; cache.flushAll(); pending.clear(); },
   };
@@ -201,6 +209,7 @@ module.exports = {
   discoverMovies: (...args) => shared().discoverMovies(...args),
   getGenres: (...args) => shared().getGenres(...args),
   getMovieDetails: (...args) => shared().getMovieDetails(...args),
+  getTrendingMovies: (...args) => shared().getTrendingMovies(...args),
   getCacheStats: () => shared().getCacheStats(),
   clearCache: () => shared().clearCache(),
 };

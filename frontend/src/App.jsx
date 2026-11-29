@@ -1,4 +1,5 @@
 import './App.css'
+import Trending from './Trending.jsx'
 
 function App() {
   return (
@@ -19,10 +20,7 @@ function App() {
           <p className="placeholder">Filters go here</p>
         </section>
 
-        <section className="section">
-          <h2>Trending</h2>
-          <p className="placeholder">Trending movies go here</p>
-        </section>
+        <Trending />
       </main>
     </div>
   )
