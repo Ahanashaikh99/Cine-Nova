@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f5f7">
+    <meta name="description" content="Find your next favorite film. Explore movies, television, and the people behind the stories with Cine-Nova.">
+    <title>Cine-Nova — Find your next feeling.</title>
+    <link rel="icon" type="image/svg+xml" href="./mark.svg">
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.mjs"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="nav-wrap">
+        <a class="brand" href="#/" aria-label="CineNova home"><img src="./mark.svg" width="26" height="26" alt=""><span>Cine<span class="brand-light">Nova</span></span></a>
+        <div class="nav-center">
+          <nav class="desktop-nav" aria-label="Main navigation">
+            <a href="#/" data-nav="home">Discover</a>
+            <a href="#/browse" data-nav="browse">Movies</a>
+            <a href="#/browse?type=tv" data-nav="tv">TV shows</a>
+            <a href="#/search?type=person" data-nav="person">People</a>
+            <a href="#/browse?collection=discover" data-nav="categories">Categories</a>
+            <a href="#/library" data-nav="library">My library</a>
+          </nav>
+          <div class="preferences nav-language" id="language-control" aria-label="Catalog language">
+            <label>Language<select id="language-select" title="Movie and TV metadata language"><option value="en-US">English</option><option value="ko-KR">Korean</option></select></label>
+          </div>
+        </div>
+        <div class="nav-actions">
+          <a class="icon-button" href="#/search" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></a>
+          <button class="nav-account" id="account-button" type="button"><span class="account-icon" aria-hidden="true">👤</span><span id="account-label">Sign in</span></button>
+        </div>
+      </div>
+    </header>
+    <main id="main" tabindex="-1" aria-busy="true"><div class="page-loading" role="status"><span class="spinner"></span><p>Setting the scene…</p></div></main>
+    <footer class="site-footer">
+      <div class="footer-top"><a class="brand" href="#/">CineNova</a><p>For the stories that stay with you.</p></div>
+      <div class="footer-bottom"><span>Made for a love of cinema.</span><a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer" class="tmdb-credit">Movie data by <strong>TMDB</strong></a></div>
+      <p class="attribution">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    </footer>
+    <dialog id="auth-dialog" aria-labelledby="auth-title">
+      <button class="dialog-close icon-button" data-action="close-auth" aria-label="Close sign-in dialog" type="button">×</button>
+      <div class="auth-mark"><img src="./mark.svg" alt="" width="40" height="40"></div>
+      <p class="eyebrow">YOUR OWN LITTLE CINEMA</p><h2 id="auth-title">Welcome back.</h2>
+      <p class="muted" id="auth-description">Your favorites, all in one place.</p>
+      <div class="social-buttons" aria-label="Sign-in methods">
+        <button class="button social-button phone-button" type="button" data-action="phone-login"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg>Continue with phone</button>
+        <button class="button social-button google-button" type="button" data-provider="google" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12V14h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.2 3-7.3Z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.5l-3.2-2.4c-.9.6-2 .9-3.4.9-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.4 13.9a6 6 0 0 1 0-3.8V7.5H3.1a10 10 0 0 0 0 9l3.3-2.6Z"/><path fill="#EA4335" d="M12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A9.6 9.6 0 0 0 12 2a10 10 0 0 0-8.9 5.5l3.3 2.6C7.2 7.8 9.4 6 12 6Z"/></svg>Continue with Google</button>
+      </div>
+      <p id="social-status" class="social-status" role="status" aria-live="polite"></p>
+      <p class="auth-divider">or continue with email</p>
+      <p class="form-error" id="auth-error" role="alert" hidden></p>
+      <form id="auth-form">
+        <label>Email address<input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+        <label>Password<input name="password" id="auth-password" type="password" autocomplete="current-password" required maxlength="4096" placeholder="Your password"></label>
+        <button class="button primary full-width" id="auth-submit" type="submit">Sign in</button>
+      </form>
+      <p class="auth-switch" id="auth-switch"></p>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <noscript><p class="notice">Please enable JavaScript to browse Cine-Nova.</p></noscript>
+  </body>
+</html>

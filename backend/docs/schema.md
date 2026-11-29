@@ -1,33 +1,36 @@
 # Firestore Data Model
 
-## users
-Doc ID: Firebase Auth `uid`
+Members live in Firebase Authentication. All private ownership comes from verified
+Firebase tokens; only the Admin SDK accesses these records.
 
-| Field | Type | Notes |
-|---|---|---|
-| email | string | |
-| displayName | string | |
-| createdAt | timestamp | |
+## userLibraries
 
-Example:
-```json
-{ "email": "simran@example.com", "displayName": "Simran", "createdAt": "2026-10-26T12:00:00Z" }
+Each member has four subcollections:
+
+```text
+userLibraries/{encodeURIComponent(uid)}/favorite_movie/{tmdbId}
+userLibraries/{encodeURIComponent(uid)}/favorite_tv/{tmdbId}
+userLibraries/{encodeURIComponent(uid)}/watchlist_movie/{tmdbId}
+userLibraries/{encodeURIComponent(uid)}/watchlist_tv/{tmdbId}
 ```
 
-## favorites
-Doc ID: `{uid}_{tmdbId}` (prevents duplicate favorites)
+The parent document need not contain fields. Each title document stores:
 
-| Field | Type | Notes |
-|---|---|---|
-| userId | string | Auth uid of the owner |
-| tmdbId | number | ID from TMDb |
-| mediaType | string | "movie" or "tv" |
-| title | string | Stored copy so we don't re-call TMDb |
-| posterPath | string | TMDb poster path |
-| addedAt | timestamp | |
+| Field | Type | Meaning |
+| --- | --- | --- |
+| item | object | Catalog snapshot: id, media_type, title/name, dates, poster/backdrop, overview, scores, genres |
+| createdAt | number | Epoch milliseconds, preserved on duplicate saves |
+| updatedAt | number | Epoch milliseconds of the last save |
 
-## reviews
-Doc ID: auto-generated
+A Firestore transaction preserves original creation time across concurrent additions.
+Lists order by `createdAt` (with Firestore's implicit document ID tie-breaker), count
+within the member's collection, and read 20 entries at a time. Automatic single-field
+indexes suffice. Different users, media types, and list types never share documents.
+Old `tmdbAccountConnections` documents are unused and left untouched.
+
+## reviews (implemented, server only)
+Doc ID: SHA-256 of `JSON.stringify([uid, mediaType, tmdbId])`.
+One review/rating per member and title. See [reviews.md](reviews.md).
 
 | Field | Type | Notes |
 |---|---|---|
@@ -35,11 +38,22 @@ Doc ID: auto-generated
 | userName | string | Stored copy for display |
 | tmdbId | number | |
 | mediaType | string | "movie" or "tv" |
-| rating | number | 1-10 |
-| text | string | |
-| createdAt | timestamp | |
+| title | string | TMDb title/name at last save |
+| posterPath | string or null | TMDb poster path at last save |
+| rating | number | 1-10, increments of 0.5 |
+| text | string | Up to 5000 Unicode code points; empty means rating only |
+| createdAt | number | Epoch milliseconds; preserved on edit |
+| updatedAt | number | Epoch milliseconds |
+
+## reviewStats (implemented, server only)
+
+Doc ID: `{mediaType}_{tmdbId}`.
+Fields: `mediaType`, `tmdbId`, `count`, `ratingSum`, `updatedAt` (epoch milliseconds).
+Updated atomically with its review. Average is `ratingSum / count`, or null when count is zero.
+All direct browser reads/writes remain denied; public review data is exposed through the API.
 
 ## Common queries
-- A user's favorites: `favorites where userId == uid`
-- Reviews for a title: `reviews where tmdbId == X and mediaType == Y`, ordered by `createdAt desc`
-- A user's reviews: `reviews where userId == uid`
+- A user's favorites: `userLibraries/{encodedUid}/favorite_movie` or `favorite_tv`, ordered by `createdAt`
+- Reviews for a title: `reviews where tmdbId == X and mediaType == Y`, ordered by `createdAt desc, documentId desc`
+- A user's reviews: `reviews where userId == uid`, ordered by `createdAt desc, documentId desc`
+- Composite indexes are provided in `backend/firestore.indexes.json`.

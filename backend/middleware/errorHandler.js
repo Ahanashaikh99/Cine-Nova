@@ -13,10 +13,13 @@ function notFound(req, res) {
 
 function errorHandler(err, req, res, next) {
   const status = err.status || 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500) console.error({ name: err.name, code: err.code, status });
   // tmdbClient (TmdbError) sets `retryAfter` when TMDb answers 429 (too many requests)
   if (err.retryAfter !== undefined) res.set('Retry-After', String(err.retryAfter));
-  res.status(status).json({ error: err.message || 'Internal Server Error' });
+  const message = err.type === 'entity.parse.failed' ? 'Invalid JSON body'
+    : status >= 500 && !(err instanceof HttpError) && err.name !== 'TmdbError' ? 'Internal Server Error'
+    : err.message || 'Internal Server Error';
+  res.status(status).json({ error: message });
 }
 
 module.exports = { HttpError, notFound, errorHandler };

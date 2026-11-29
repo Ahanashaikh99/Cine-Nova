@@ -1,28 +1,25 @@
-const fs = require("fs");
-const path = require("path");
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { HttpError } = require('../middleware/errorHandler');
 
-let db = null;
-const keyPath = path.resolve(__dirname, "../serviceAccountKey.json");
-
-if (fs.existsSync(keyPath)) {
-  try {
-    const { initializeApp, cert } = require("firebase-admin/app");
-    const { getFirestore } = require("firebase-admin/firestore");
-    const serviceAccount = require(keyPath);
-    initializeApp({ credential: cert(serviceAccount) });
-    db = getFirestore();
-  } catch (err) {
-    console.warn("[Firebase] Error initializing Firebase:", err.message);
+let firebase;
+function getFirebase() {
+  if (firebase) return firebase;
+  const keyPath = path.resolve(__dirname, '../serviceAccountKey.json');
+  if (!fs.existsSync(keyPath) && !process.env.GOOGLE_APPLICATION_CREDENTIALS && !process.env.FIREBASE_PROJECT_ID) {
+    throw new HttpError(503, 'Firebase is not configured on the server');
   }
-} else {
-  // Graceful fallback when local dev doesn't have the private serviceAccountKey.json
-  db = {
-    collection: () => ({
-      limit: () => ({
-        get: async () => [{ id: "mock_doc" }],
-      }),
-    }),
-  };
+  try {
+    const { initializeApp, cert, applicationDefault, getApps } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const credential = fs.existsSync(keyPath) ? cert(JSON.parse(fs.readFileSync(keyPath, 'utf8'))) : applicationDefault();
+    const app = getApps()[0] || initializeApp({ credential, ...(process.env.FIREBASE_PROJECT_ID ? { projectId: process.env.FIREBASE_PROJECT_ID } : {}) });
+    firebase = { auth: getAuth(app), db: getFirestore(app) };
+    return firebase;
+  } catch {
+    throw new HttpError(503, 'Firebase could not be initialized');
+  }
 }
-
-module.exports = { db };
+module.exports = { getFirebase };
