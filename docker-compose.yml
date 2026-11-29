@@ -12,6 +12,8 @@ services:
   frontend:
     build:
       context: ./frontend
+    environment:
+      - API_PROXY_TARGET=http://backend:5000
     ports:
       - "3000:3000"
     volumes:
