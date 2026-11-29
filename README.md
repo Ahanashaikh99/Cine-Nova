@@ -73,7 +73,7 @@ Keep `.env` and service account credentials out of Git.
 
 ### 3. Start the app
 
-Run from `backend`:
+Run from the project root (or from `backend`):
 
 ```sh
 npm start
