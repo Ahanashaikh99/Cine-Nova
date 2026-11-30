@@ -1,16 +1,58 @@
-# React + Vite
+# Cine-Nova frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The main app uses HTML, CSS, and JavaScript modules. See the
+[project README](../README.md) for features and initial setup.
 
-Currently, two official plugins are available:
+## Run with the backend
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+After configuring the backend, run from the project root:
 
-## React Compiler
+```sh
+cd backend
+npm start
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Open **http://localhost:5001/app/**. This serves the app and API together without
+a frontend build.
 
-## Expanding the ESLint configuration
+## Optional Vite workflow
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Keep the backend running. In a second terminal, from the project root:
+
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1 --port 3000
+```
+
+Open **http://localhost:3000/**. API requests are forwarded to
+`http://127.0.0.1:5001`; set `API_PROXY_TARGET` in the shell to use another backend.
+Credentials stay in `backend/.env`.
+
+The team's React demo remains in `src/` and is available at
+`http://localhost:3000/react-demo.html`. See [REACT-DEMO.md](REACT-DEMO.md)
+for its original setup notes.
+
+Run these commands from `frontend`:
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Build the app and React demo into `dist/` |
+| `npm run preview -- --port 3000` | Preview the build; the backend must also be running |
+| `npm run lint` | Check the React/Vite JavaScript |
+
+## Docker development
+
+From the project root:
+
+```sh
+docker compose up --build backend frontend
+```
+
+Open **http://localhost:3000/** for the app. The API is at
+`http://localhost:5001`; the frontend proxies requests to it inside the Compose network.
+
+Compose reads `backend/.env`. Firebase credentials must be mounted separately or
+provided through Application Default Credentials; they are excluded from images.
+The backend container does not bundle the frontend at `/app/`.
+This setup runs Vite's development server and is intended for local development.

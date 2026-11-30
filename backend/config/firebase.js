@@ -1,72 +1,25 @@
-const fs = require("fs");
-const path = require("path");
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { HttpError } = require('../middleware/errorHandler');
 
-/**
- * In-memory stand-in for Firestore, used when serviceAccountKey.json is missing
- * (local development and automated tests). Supports the calls our routes use:
- *   collection(name).doc(id).set/get/delete
- *   collection(name).where(field, "==", value).get()
- *   collection(name).limit(n).get()          (health check)
- */
-function createMockDb() {
-  const store = new Map(); // collection name -> Map(doc id -> data)
-  const table = (name) => {
-    if (!store.has(name)) store.set(name, new Map());
-    return store.get(name);
-  };
-  const snapshot = (id, data) => ({
-    id,
-    exists: data !== undefined,
-    data: () => (data === undefined ? undefined : { ...data }),
-  });
-
-  return {
-    collection: (name) => ({
-      doc: (id) => ({
-        id,
-        set: async (data) => {
-          table(name).set(id, { ...data });
-        },
-        get: async () => snapshot(id, table(name).get(id)),
-        delete: async () => {
-          table(name).delete(id);
-        },
-      }),
-      where: (field, op, value) => {
-        if (op !== "==") throw new Error(`Mock Firestore only supports "==" (got "${op}")`);
-        return {
-          get: async () => ({
-            docs: [...table(name)]
-              .filter(([, data]) => data[field] === value)
-              .map(([id, data]) => snapshot(id, data)),
-          }),
-        };
-      },
-      limit: () => ({
-        get: async () => [{ id: "mock_doc" }],
-      }),
-    }),
-  };
-}
-
-let db = null;
-let isMock = false;
-const keyPath = path.resolve(__dirname, "../serviceAccountKey.json");
-
-if (fs.existsSync(keyPath)) {
-  try {
-    const { initializeApp, cert } = require("firebase-admin/app");
-    const { getFirestore } = require("firebase-admin/firestore");
-    const serviceAccount = require(keyPath);
-    initializeApp({ credential: cert(serviceAccount) });
-    db = getFirestore();
-  } catch (err) {
-    console.warn("[Firebase] Error initializing Firebase:", err.message);
+let firebase;
+function getFirebase() {
+  if (firebase) return firebase;
+  const keyPath = path.resolve(__dirname, '../serviceAccountKey.json');
+  if (!fs.existsSync(keyPath) && !process.env.GOOGLE_APPLICATION_CREDENTIALS && !process.env.FIREBASE_PROJECT_ID) {
+    throw new HttpError(503, 'Firebase is not configured on the server');
   }
-} else {
-  // Graceful fallback when local dev doesn't have the private serviceAccountKey.json
-  db = createMockDb();
-  isMock = true;
+  try {
+    const { initializeApp, cert, applicationDefault, getApps } = require('firebase-admin/app');
+    const { getAuth } = require('firebase-admin/auth');
+    const { getFirestore } = require('firebase-admin/firestore');
+    const credential = fs.existsSync(keyPath) ? cert(JSON.parse(fs.readFileSync(keyPath, 'utf8'))) : applicationDefault();
+    const app = getApps()[0] || initializeApp({ credential, ...(process.env.FIREBASE_PROJECT_ID ? { projectId: process.env.FIREBASE_PROJECT_ID } : {}) });
+    firebase = { auth: getAuth(app), db: getFirestore(app) };
+    return firebase;
+  } catch {
+    throw new HttpError(503, 'Firebase could not be initialized');
+  }
 }
-
-module.exports = { db, isMock, createMockDb };
+module.exports = { getFirebase };

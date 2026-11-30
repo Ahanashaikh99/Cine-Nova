@@ -1,5 +1,6 @@
 const express = require('express');
 const tmdb = require('../tmdbClient');
+const { HttpError } = require('../middleware/errorHandler');
 
 const TMDB_IMAGE_BASE_W500 = 'https://image.tmdb.org/t/p/w500';
 
@@ -42,6 +43,13 @@ function getLocalFallbackMovies(query, page) {
  */
 function createSearchRouter(client = tmdb) {
   const router = express.Router();
+  router.get('/keywords', async (req, res) => {
+    if (Object.keys(req.query).some(key => !['query', 'page', 'language', 'sort'].includes(key))) {
+      throw new HttpError(400, 'Allowed query parameters: query, page, language, sort');
+    }
+    const { query, page, language, sort } = req.query;
+    res.json(await client.searchByKeyword(query, { page, language, sort }));
+  });
 
   /**
    * GET /api/search
@@ -55,7 +63,7 @@ function createSearchRouter(client = tmdb) {
    */
   router.get('/', async (req, res, next) => {
     try {
-      const { query, page = 1, year, language = 'en-US' } = req.query;
+      const { query, page = 1, year, language = 'en-US', sort } = req.query;
 
       // 1. Validate query
       if (!query || typeof query !== 'string' || query.trim().length === 0) {
@@ -100,6 +108,7 @@ function createSearchRouter(client = tmdb) {
           page: pageNum,
           year: parsedYear,
           language,
+          sort,
         });
       } catch (err) {
         // If server credentials are missing in local dev (.env not yet filled), provide clean demo data
@@ -126,6 +135,7 @@ function createSearchRouter(client = tmdb) {
         release_date: movie.release_date || null,
         vote_average: movie.vote_average ?? null,
         vote_count: movie.vote_count ?? 0,
+        popularity: movie.popularity ?? null,
         genre_ids: movie.genre_ids || [],
       }));
 
@@ -134,6 +144,7 @@ function createSearchRouter(client = tmdb) {
         page: data.page,
         total_pages: data.total_pages,
         total_results: data.total_results,
+        ...(data.sort ? { sort: data.sort, partial: data.partial, truncated: data.truncated } : {}),
         results,
       });
     } catch (error) {

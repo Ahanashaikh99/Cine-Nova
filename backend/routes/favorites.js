@@ -1,6 +1,7 @@
 const express = require("express");
-const { db: defaultDb } = require("../config/firebase");
-const { requireUser: defaultRequireUser } = require("../middleware/auth");
+const { getFirebase } = require("../config/firebase");
+const { requireAuth } = require("../middleware/auth");
+const { authService } = require("../services/authService");
 const { HttpError } = require("../middleware/errorHandler");
 
 const COLLECTION = "favorites";
@@ -35,17 +36,18 @@ function toFavorite(data) {
  * twice can never create a duplicate and users can only touch their own documents.
  *
  * @param {Object} [options]
- * @param {Object} [options.db] - Firestore (or compatible mock). Tests pass their own.
- * @param {Function} [options.requireUser] - Auth middleware. Tests pass their own.
+ * @param {Object} [options.db] - Firestore (or compatible mock). Tests pass their own; defaults to the server's Firestore.
+ * @param {Function} [options.requireUser] - Auth middleware. Tests pass their own; defaults to Firebase token checks.
  */
-function createFavoritesRouter({ db = defaultDb, requireUser = defaultRequireUser } = {}) {
+function createFavoritesRouter({ db, requireUser = requireAuth(authService) } = {}) {
   const router = express.Router();
+  // Resolved per request so that loading this module never requires Firebase credentials.
+  const database = () => {
+    if (db) return db;
+    return getFirebase().db;
+  };
 
   router.use(requireUser);
-  router.use((req, res, next) => {
-    if (!db) return next(new HttpError(503, "Database is not available"));
-    next();
-  });
 
   /**
    * GET /api/favorites
@@ -54,7 +56,7 @@ function createFavoritesRouter({ db = defaultDb, requireUser = defaultRequireUse
    */
   router.get("/", async (req, res, next) => {
     try {
-      const snapshot = await db.collection(COLLECTION).where("userId", "==", req.user.uid).get();
+      const snapshot = await database().collection(COLLECTION).where("userId", "==", req.user.uid).get();
       const favorites = snapshot.docs
         .map((doc) => toFavorite(doc.data()))
         .sort((a, b) => (b.addedAt || "").localeCompare(a.addedAt || ""));
@@ -87,7 +89,7 @@ function createFavoritesRouter({ db = defaultDb, requireUser = defaultRequireUse
         throw new HttpError(400, 'mediaType must be "movie" (TV shows are not supported yet)');
       }
 
-      const ref = db.collection(COLLECTION).doc(`${req.user.uid}_${tmdbId}`);
+      const ref = database().collection(COLLECTION).doc(`${req.user.uid}_${tmdbId}`);
       const existing = await ref.get();
       if (existing.exists) {
         return res.status(200).json({ favorite: toFavorite(existing.data()), created: false });
@@ -116,7 +118,7 @@ function createFavoritesRouter({ db = defaultDb, requireUser = defaultRequireUse
   router.delete("/:tmdbId", async (req, res, next) => {
     try {
       const tmdbId = parseTmdbId(req.params.tmdbId);
-      await db.collection(COLLECTION).doc(`${req.user.uid}_${tmdbId}`).delete();
+      await database().collection(COLLECTION).doc(`${req.user.uid}_${tmdbId}`).delete();
       res.status(204).end();
     } catch (err) {
       next(err);

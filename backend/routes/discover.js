@@ -5,6 +5,7 @@ const { HttpError } = require('../middleware/errorHandler');
 // Titles need at least this many votes when `min_rating` is used.
 // Prevents titles with very few votes from ranking at the top by rating.
 const MIN_VOTE_COUNT = 50;
+const TOP_RATED_MIN_VOTE_COUNT = 30;
 
 /**
  * Media types supported by /api/discover.
@@ -19,14 +20,14 @@ const MEDIA_TYPES = {
       release_date: 'primary_release_date',
     },
   },
-  // tv: {
-  //   discover: (client, options) => client.discoverTv(options),
-  //   sortFields: {
-  //     popularity: 'popularity',
-  //     vote_average: 'vote_average',
-  //     release_date: 'first_air_date',
-  //   },
-  // },
+  tv: {
+    discover: (client, options) => client.discoverTv(options),
+    sortFields: {
+      popularity: 'popularity',
+      vote_average: 'vote_average',
+      release_date: 'first_air_date',
+    },
+  },
 };
 
 /** Treat an empty query value (e.g. "?year=") as "not provided". */
@@ -60,12 +61,12 @@ function createDiscoverRouter(client = tmdb) {
 
   /**
    * GET /api/discover
-   * Discover movies with optional filters. All filters can be combined in one request.
+   * Discover movies or TV shows with optional filters. All filters can be combined in one request.
    *
-   * @param {'movie'} [req.query.type='movie'] - Media type (movie only for now)
+   * @param {'movie'|'tv'} [req.query.type='movie'] - Media type
    * @param {string} [req.query.genre] - Genre IDs: "28,12" = all of them (AND), "28|12" = any of them (OR). IDs come from GET /api/genres
    * @param {number} [req.query.year] - Release year, e.g. 2023
-   * @param {number} [req.query.min_rating] - Minimum average rating, 0-10. Titles with fewer than 50 votes are excluded
+   * @param {number} [req.query.min_rating] - Minimum average rating, 0-10. Requires 50 votes, or 30 when sorting by rating
    * @param {'popularity'|'vote_average'|'release_date'} [req.query.sort='popularity'] - Sort field
    * @param {'asc'|'desc'} [req.query.order='desc'] - Sort order
    * @param {number} [req.query.page=1] - Page number, 1-500
@@ -106,7 +107,7 @@ function createDiscoverRouter(client = tmdb) {
         ...genre,
         year: optional(req.query.year),
         minRating,
-        minVoteCount: minRating !== undefined ? MIN_VOTE_COUNT : undefined,
+        minVoteCount: sort === 'vote_average' ? TOP_RATED_MIN_VOTE_COUNT : minRating !== undefined ? MIN_VOTE_COUNT : undefined,
         sortBy: `${media.sortFields[sort]}.${order}`,
         page: optional(req.query.page),
         language: optional(req.query.language),
