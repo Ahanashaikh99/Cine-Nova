@@ -1,6 +1,10 @@
 ﻿'use strict';
 
 const NodeCache = require('node-cache');
+const { createAccountMethods, ACCOUNT_METHODS } = require('./clients/tmdbAccount');
+const { createCatalogMethods, CATALOG_METHODS } = require('./clients/tmdbCatalog');
+const { createKeywordSearch } = require('./clients/tmdbKeywordSearch');
+const { createSearchPages, searchSort } = require('./clients/searchSort');
 const BASE_URL = 'https://api.themoviedb.org/3';
 const SORTS = new Set(['popularity', 'primary_release_date', 'revenue', 'title', 'original_title', 'vote_average', 'vote_count'].flatMap(s => [s + '.asc', s + '.desc']));
 
@@ -39,6 +43,7 @@ function movieSummary(movie) {
     genre_ids: movie.genre_ids ?? (movie.genres ?? []).map(g => g.id),
     overview: movie.overview ?? '',
     vote_count: movie.vote_count ?? 0,
+    popularity: movie.popularity ?? null,
   };
 }
 function paginated(data) {
@@ -53,6 +58,7 @@ function validNamedItem(item) {
 }
 function validateResponse(data, kind) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) badResponse();
+  if (typeof kind === 'function') kind(data);
   if (kind === 'list' && (!Array.isArray(data.results) || !data.results.every(m => validMovie(m) && Array.isArray(m.genre_ids)) || !Number.isInteger(data.page) || !Number.isInteger(data.total_pages) || !Number.isInteger(data.total_results))) badResponse();
   if (kind === 'genres' && (!Array.isArray(data.genres) || !data.genres.every(validNamedItem))) badResponse();
   if (kind === 'detail' && (
@@ -83,35 +89,39 @@ function createTmdbClient({
   const pending = new Map();
   let generation = 0;
   const counters = { hits: 0, misses: 0, coalesced: 0, upstreamRequests: 0 };
+  const keywordSearch = createKeywordSearch({ request, number, language, optionsObject, invalid, badResponse, movieSummary });
+  const searchPages = createSearchPages();
 
   // keys() includes expired entries when periodic sweeping is disabled.
   // has() validates TTL and deletes expired entries without cloning payloads.
   function liveKeys() { return cache.keys().filter(key => cache.has(key)); }
 
-  async function request(endpoint, params, kind) {
+  async function request(endpoint, params, kind, { method = 'GET', body, privateRequest = false } = {}) {
     const query = new URLSearchParams();
     for (const key of Object.keys(params).sort()) if (params[key] !== undefined) query.set(key, String(params[key]));
     // Key contains endpoint + normalized parameters; never credentials.
-    const cacheKey = endpoint + '?' + query.toString();
-    const cached = cache.get(cacheKey);
+    // Private requests never enter cache keys, shared promises or public cache statistics.
+    const cacheKey = privateRequest ? null : endpoint + '?' + query.toString();
+    const cached = privateRequest ? undefined : cache.get(cacheKey);
     if (cached !== undefined) { counters.hits++; return cached; }
-    if (pending.has(cacheKey)) { counters.coalesced++; return structuredClone(await pending.get(cacheKey)); }
-    counters.misses++;
+    if (!privateRequest && pending.has(cacheKey)) { counters.coalesced++; return structuredClone(await pending.get(cacheKey)); }
+    if (!privateRequest) counters.misses++;
     const requestGeneration = generation;
     const work = (async () => {
       const url = new URL(BASE_URL + endpoint);
       url.search = query.toString();
       const headers = { accept: 'application/json' };
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (token) headers.Authorization = `Bearer ${token}`;
       else url.searchParams.set('api_key', apiKey);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        counters.upstreamRequests++;
-        const response = await fetchImpl(url, { headers, signal: controller.signal });
+        if (!privateRequest) counters.upstreamRequests++;
+        const response = await fetchImpl(url, { method, headers, signal: controller.signal, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
         if (!response.ok) {
           const upstreamStatus = response.status;
-          const status = upstreamStatus === 404 ? 404 : upstreamStatus === 429 ? 429 : 502;
+          const status = upstreamStatus === 404 ? 404 : upstreamStatus === 429 ? 429 : privateRequest && [401, 403].includes(upstreamStatus) ? 401 : 502;
           const rawRetry = response.headers.get('retry-after');
           const retryAfter = rawRetry && /^\d+$/.test(rawRetry) ? Number(rawRetry) : undefined;
           // Never expose upstream bodies, request URLs or headers in errors.
@@ -120,9 +130,11 @@ function createTmdbClient({
         let data;
         try { data = await response.json(); } catch { if (controller.signal.aborted) throw new Error('aborted'); badResponse(); }
         validateResponse(data, kind);
+        if (data.success === false) throw new TmdbError('TMDb rejected the request', { code: 'UPSTREAM_REJECTED', status: 502 });
+        if (!privateRequest && requestGeneration === generation) keywordSearch.observe(endpoint, params, data);
         // A request started before clearCache() may finish for its caller,
         // but must not repopulate the cleared cache with its old response.
-        if (requestGeneration === generation) {
+        if (!privateRequest && requestGeneration === generation) {
           const keys = liveKeys();
           if (keys.length >= maxCacheEntries) cache.del(keys[0]);
           cache.set(cacheKey, data);
@@ -134,20 +146,29 @@ function createTmdbClient({
         throw new TmdbError('Could not connect to TMDb', { code: 'UPSTREAM_NETWORK_ERROR' });
       } finally { clearTimeout(timer); }
     })();
-    pending.set(cacheKey, work);
+    if (!privateRequest) pending.set(cacheKey, work);
     try { return structuredClone(await work); }
-    finally { if (pending.get(cacheKey) === work) pending.delete(cacheKey); }
+    finally { if (!privateRequest && pending.get(cacheKey) === work) pending.delete(cacheKey); }
   }
 
   return {
+    searchByKeyword: keywordSearch.searchByKeyword,
+    ...createAccountMethods({ request, number, language, optionsObject, invalid, badResponse }),
+    ...createCatalogMethods({ request, number, language, optionsObject, invalid, badResponse, movieSummary, searchPages }),
     async searchMovies(query, options = {}) {
-      optionsObject(options, ['page', 'language', 'year']);
+      optionsObject(options, ['page', 'language', 'year', 'sort']);
       if (typeof query !== 'string' || !query.trim() || query.trim().length > 500) invalid('query must contain 1 to 500 characters');
-      return paginated(await request('/search/movie', {
-        query: query.trim(), page: number(options.page ?? 1, 'page', 1, 500, true),
+      const sort = searchSort(options.sort, invalid);
+      const page = number(options.page ?? 1, 'page', 1, 500, true);
+      const params = {
+        query: query.trim(),
         language: language(options.language), include_adult: false,
         primary_release_year: options.year === undefined ? undefined : number(options.year, 'year', 1, 9999, true),
-      }, 'list'));
+      };
+      return searchPages.page(JSON.stringify(['movie', params]), async page => {
+        const data = await request('/search/movie', { ...params, page }, 'list');
+        return paginated({ ...data, results: data.results.filter(item => item.adult !== true) });
+      }, page, sort);
     },
     async discoverMovies(options = {}) {
       optionsObject(options, ['page', 'language', 'genreIds', 'genreMode', 'year', 'minRating', 'minVoteCount', 'sortBy']);
@@ -181,14 +202,15 @@ function createTmdbClient({
         .map(v => ({ id: v.id, name: v.name, key: v.key, site: v.site, type: v.type, official: !!v.official, url: `https://www.youtube.com/watch?v=${encodeURIComponent(v.key)}` }))
         .sort((a,b) => Number(b.official) - Number(a.official));
       return {
-        ...movieSummary(data), runtime: data.runtime ?? null, tagline: data.tagline ?? '',
+        ...movieSummary(data), backdrop_path: data.backdrop_path ?? null,
+        runtime: data.runtime ?? null, tagline: data.tagline ?? '',
         genres: data.genres.map(({id, name}) => ({id, name})),
         cast: data.credits.cast.map(({id, name, character, profile_path, order}) => ({id, name, character, profile_path: profile_path ?? null, order})),
         trailers, trailer: trailers[0] ?? null,
       };
     },
     getCacheStats() { return { ...counters, keys: liveKeys().length, ttlSeconds }; },
-    clearCache() { generation++; cache.flushAll(); pending.clear(); },
+    clearCache() { generation++; cache.flushAll(); pending.clear(); keywordSearch.clear(); searchPages.clear(); },
   };
 }
 
@@ -197,6 +219,9 @@ let sharedClient;
 function shared() { return sharedClient ??= createTmdbClient(); }
 module.exports = {
   createTmdbClient, TmdbError,
+  searchByKeyword: (...args) => shared().searchByKeyword(...args),
+  ...Object.fromEntries(ACCOUNT_METHODS.map(name => [name, (...args) => shared()[name](...args)])),
+  ...Object.fromEntries(CATALOG_METHODS.map(name => [name, (...args) => shared()[name](...args)])),
   searchMovies: (...args) => shared().searchMovies(...args),
   discoverMovies: (...args) => shared().discoverMovies(...args),
   getGenres: (...args) => shared().getGenres(...args),

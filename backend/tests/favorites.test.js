@@ -1,14 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
-const { createMockDb } = require('../config/firebase');
-const { createRequireUser } = require('../middleware/auth');
+const { createMockDb } = require('../test/helpers/mockFirestore');
+const { requireAuth } = require('../middleware/auth');
 const { createFavoritesRouter } = require('../routes/favorites');
+const { AuthError } = require('../services/authService');
 const { notFound, errorHandler } = require('../middleware/errorHandler');
 
 // Fake verifier: token "token-<uid>" is valid and belongs to <uid>.
 const verifyToken = async (token) => {
-  if (!token.startsWith('token-')) throw new Error('bad token');
+  if (!token.startsWith('token-')) throw new AuthError(401, 'UNAUTHENTICATED', 'Invalid token');
   return { uid: token.slice(6), name: token.slice(6) };
 };
 
@@ -18,7 +19,7 @@ async function withApp(options, fn) {
   app.use(express.json());
   app.use('/api/favorites', createFavoritesRouter({
     db,
-    requireUser: createRequireUser({ verifyToken, ...options }),
+    requireUser: requireAuth({ verify: verifyToken }),
   }));
   app.use(notFound);
   app.use(errorHandler);
@@ -149,29 +150,27 @@ test('Favorites: malformed or missing JSON body returns 400', async () => {
   });
 });
 
-test('Favorites: X-Dev-User only works when explicitly allowed', async () => {
-  await withApp({ allowDevUser: false }, async ({ call }) => {
+test('Favorites: the X-Dev-User header is not a sign-in', async () => {
+  await withApp({}, async ({ call }) => {
     assert.equal((await call('/', { headers: { 'X-Dev-User': 'demo' } })).status, 401);
-  });
-  await withApp({ allowDevUser: true }, async ({ call }) => {
-    assert.equal((await call('/', { headers: { 'X-Dev-User': 'demo' } })).status, 200);
-    assert.equal((await call('/', { headers: { 'X-Dev-User': 'bad user!' } })).status, 401);
   });
 });
 
-test('Favorites: returns 503 when the database is unavailable', async () => {
+test('Favorites: a database failure returns a 500 error instead of crashing', async () => {
+  const brokenDb = { collection: () => { throw new Error('boom'); } };
   const app = express();
   app.use(express.json());
   app.use('/api/favorites', createFavoritesRouter({
-    db: null, requireUser: createRequireUser({ verifyToken }),
+    db: brokenDb, requireUser: requireAuth({ verify: verifyToken }),
   }));
+  app.use(notFound);
   app.use(errorHandler);
   const server = app.listen(0);
   try {
     const res = await fetch(`http://127.0.0.1:${server.address().port}/api/favorites`, {
       headers: { Authorization: 'Bearer token-ann' },
     });
-    assert.equal(res.status, 503);
+    assert.equal(res.status, 500);
   } finally {
     server.close();
   }

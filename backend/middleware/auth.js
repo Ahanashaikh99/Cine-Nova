@@ -1,55 +1,46 @@
-const { HttpError } = require("./errorHandler");
-const firebase = require("../config/firebase");
+'use strict';
+const { AuthError } = require('../services/authService');
 
-function defaultVerifyToken(token) {
-  const { getAuth } = require("firebase-admin/auth");
-  return getAuth().verifyIdToken(token);
-}
-
-/**
- * Builds the middleware that identifies the signed-in user.
- *
- * Expects `Authorization: Bearer <Firebase ID token>`. On success sets
- * `req.user = { uid, name }`; otherwise responds 401. The user id is ALWAYS taken
- * from the verified token, never from the request body or query string.
- *
- * @param {Object} [options]
- * @param {(token: string) => Promise<{uid: string, name?: string, email?: string}>} [options.verifyToken]
- *   Token verifier (tests pass a fake one).
- * @param {boolean} [options.allowDevUser=false] - Accept an `X-Dev-User` header instead of a token.
- *   Only meant for local development without Firebase credentials.
- */
-function createRequireUser({ verifyToken = defaultVerifyToken, allowDevUser = false } = {}) {
-  return async function requireUser(req, res, next) {
+function requireAuth(auth) {
+  return async (req, res, next) => {
     try {
-      const match = /^Bearer (.+)$/.exec(req.get("authorization") || "");
-      if (match) {
-        let decoded;
-        try {
-          decoded = await verifyToken(match[1]);
-        } catch {
-          throw new HttpError(401, "Invalid or expired sign-in token");
-        }
-        req.user = { uid: decoded.uid, name: decoded.name || decoded.email || null };
-        return next();
-      }
-
-      const devUser = req.get("x-dev-user");
-      if (allowDevUser && devUser && /^[A-Za-z0-9_-]{1,64}$/.test(devUser)) {
-        req.user = { uid: `dev_${devUser}`, name: devUser };
-        return next();
-      }
-
-      throw new HttpError(401, "Sign in required");
-    } catch (err) {
-      next(err);
-    }
+      const match = /^Bearer ([^\s]+)$/i.exec(req.get('Authorization') || '');
+      if (!match || match[1].length > 16384) throw new AuthError(401, 'UNAUTHENTICATED', 'A Firebase Bearer token is required');
+      req.user = await auth.verify(match[1]);
+      next();
+    } catch (error) { next(error); }
   };
 }
-
-// The dev-user shortcut is only ever enabled with the in-memory database and outside production.
-const requireUser = createRequireUser({
-  allowDevUser: firebase.isMock && process.env.NODE_ENV !== "production",
-});
-
-module.exports = { requireUser, createRequireUser };
+function noStore(_req, res, next) { res.set('Cache-Control', 'no-store'); next(); }
+function fields(value, allowed) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !allowed.includes(key))) {
+    throw new AuthError(400, 'INVALID_ARGUMENT', `Expected an object containing only: ${allowed.join(', ') || 'no fields'}`);
+  }
+  return value;
+}
+function privateErrorHandler(error, _req, res, _next) {
+  const known = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599;
+  const status = known ? error.status : 500;
+  if (error.retryAfter !== undefined) res.set('Retry-After', String(error.retryAfter));
+  res.status(status).json({ error: { code: known ? (error.code || 'REQUEST_FAILED') : 'INTERNAL_ERROR', message: known ? error.message : 'The request could not be completed' } });
+}
+// In-process password endpoint protection, in addition to Firebase project quotas.
+function authRateLimit({ limit = 30, windowMs = 15 * 60 * 1000, now = Date.now } = {}) {
+  const attempts = new Map();
+  return (req, res, next) => {
+    const time = now();
+    for (const [key, value] of attempts) if (value.until <= time) attempts.delete(key);
+    const key = req.ip;
+    if (!attempts.has(key)) {
+      if (attempts.size >= 10000) return res.status(429).json({ error: { code: 'AUTH_RATE_LIMITED', message: 'Try again later' } });
+      attempts.set(key, { count: 0, until: time + windowMs });
+    }
+    const entry = attempts.get(key);
+    if (++entry.count > limit) {
+      res.set('Retry-After', String(Math.ceil((entry.until - time) / 1000)));
+      return res.status(429).json({ error: { code: 'AUTH_RATE_LIMITED', message: 'Too many attempts. Try again later' } });
+    }
+    next();
+  };
+}
+module.exports = { requireAuth, noStore, fields, privateErrorHandler, authRateLimit };

@@ -21,9 +21,9 @@ function cacheRoot(platform = process.platform, env = process.env, home = os.hom
 
 function taskArgs(task, projectRoot, dependencyRoot) {
   switch (task) {
-    case 'start': return [path.join(projectRoot, 'examples', 'server.js')];
-    case 'dev': return [path.join(dependencyRoot, 'node_modules', 'nodemon', 'bin', 'nodemon.js'), path.join(projectRoot, 'examples', 'server.js')];
-    case 'test': return ['--test', ...fs.readdirSync(path.join(projectRoot, 'test')).filter(name => name.endsWith('.test.js')).sort().map(name => path.join(projectRoot, 'test', name))];
+    case 'start': return [path.join(projectRoot, 'server.js')];
+    case 'dev': return [path.join(dependencyRoot, 'node_modules', 'nodemon', 'bin', 'nodemon.js'), path.join(projectRoot, 'server.js')];
+    case 'test': return ['--test', ...['test', 'tests'].flatMap(dir => fs.readdirSync(path.join(projectRoot, dir)).filter(name => name.endsWith('.test.js')).sort().map(name => path.join(projectRoot, dir, name)))];
     case 'verify:live': return [path.join(projectRoot, 'scripts', 'verify-live.js')];
     case 'test:postman': return [path.join(projectRoot, 'scripts', 'run-postman.js')];
     default: throw new Error(`Unknown task: ${task}. Choose ${[...TASKS].join(', ')}.`);

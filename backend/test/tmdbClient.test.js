@@ -22,7 +22,7 @@ test('search encodes text, keeps pagination and sends server-side Bearer auth', 
   assert.equal(calls[0].url.searchParams.get('include_adult'), 'false');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer test-secret');
   assert.equal(calls[0].url.searchParams.has('api_key'), false);
-  assert.deepEqual(result.results[0], movie);
+  assert.deepEqual(result.results[0], { ...movie, popularity: null });
   assert.equal(result.total_results, 1);
 });
 test('discover maps filters; canonical genre order reuses cache', async () => {
