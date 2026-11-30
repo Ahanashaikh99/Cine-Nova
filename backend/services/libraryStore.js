@@ -29,6 +29,19 @@ function createLibraryStore(getDb = () => getFirebase().db, now = Date.now) {
     remove: (uid, field, type, id) => storage(async () => {
       await collection(getDb(), uid, field, type).doc(String(id)).delete();
     }),
+    // Movies and TV shows together, newest first (or oldest first). Each type is read in full, which is fine for a personal library.
+    listAll: (uid, field, { page, sortBy }) => storage(async () => {
+      const direction = sortBy === 'created_at.asc' ? 'asc' : 'desc';
+      const rows = [];
+      for (const type of ['movie', 'tv']) {
+        const snapshot = await collection(getDb(), uid, field, type).orderBy('createdAt', direction).limit(500).get();
+        rows.push(...snapshot.docs.map(doc => doc.data()));
+      }
+      const time = value => (value?.toMillis ? value.toMillis() : new Date(value).getTime()) || 0;
+      rows.sort((a, b) => (direction === 'asc' ? time(a.createdAt) - time(b.createdAt) : time(b.createdAt) - time(a.createdAt)));
+      const total = rows.length;
+      return { page, total_pages: Math.ceil(total / 20), total_results: total, results: rows.slice((page - 1) * 20, page * 20).map(row => row.item) };
+    }),
     list: (uid, field, type, { page, sortBy }) => storage(async () => {
       const source = collection(getDb(), uid, field, type);
       const query = source.orderBy('createdAt', sortBy === 'created_at.asc' ? 'asc' : 'desc');

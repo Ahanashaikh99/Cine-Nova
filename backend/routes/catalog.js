@@ -23,6 +23,10 @@ function createCatalogRouter(client = tmdb) {
     const { query: text, page, language, year, first_air_date_year, sort } = query(req, ['query', 'page', 'language', 'year', 'first_air_date_year', 'sort']);
     res.json(await client.searchTv(text, { page, language, year, firstAirDateYear: first_air_date_year, sort }));
   });
+  router.get('/trending/all', async (req, res) => {
+    const { time_window = 'day', page, language } = query(req, ['time_window', 'page', 'language']);
+    res.json(await client.getTrendingAll(time_window, { page, language }));
+  });
   // Named TV collections must precede /tv/:id.
   router.get('/tv/trending', async (req, res) => {
     const { time_window = 'day', page, language } = query(req, ['time_window', 'page', 'language']);

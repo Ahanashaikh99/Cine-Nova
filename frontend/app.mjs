@@ -1,8 +1,9 @@
 import { LANGUAGES, normalizeLanguage, featuredCollection } from './preferences.mjs';
+import { enhanceSelects, refreshDropdowns } from './dropdown.mjs';
+import { createCommunity } from './community.mjs';
 import { createApi, friendlyError } from './api.mjs';
 import { PAGE_SIZES, pageSize, loadPage } from './pagination.mjs';
 import { createSocialAuth, socialAuthError } from './social-auth.mjs';
-import { phonePage } from './phone-auth.mjs';
 import { escape as e, imageUrl, rating, year, route, icon, grid, collectionAction, tmdbReviewCards, empty, loading, pager, queryString as qs } from './ui.mjs';
 
 const api = createApi();
@@ -17,6 +18,11 @@ let socialClient;
 let socialPreparation;
 let toastTimer;
 let reviewContext;
+const community = createCommunity({
+  api, notify, friendlyError,
+  getContext: () => (reviewContext ? { type: reviewContext.type, id: reviewContext.id } : null),
+  reload: (type, id) => community.load(type, id),
+});
 let homeRecommendationVersion = 0;
 let preferences = { language: 'en-US', pageSize: 20 };
 try {
@@ -48,7 +54,7 @@ function setAccountButton() { document.querySelector('#account-label').textConte
 function setAuthBusy(busy) {
   authBusy = busy;
   dialog.setAttribute('aria-busy', String(busy));
-  dialog.querySelectorAll('button, input').forEach(control => { control.disabled = busy || (control.hasAttribute('data-provider') && !socialClient); });
+  dialog.querySelectorAll('button, input').forEach(control => { control.disabled = busy; });
 }
 function getSocialClient() {
   if (socialClient) return Promise.resolve(socialClient);
@@ -81,7 +87,6 @@ function showAuth(mode = 'login') {
   document.querySelector('#auth-switch').innerHTML = signup ? 'Already have an account? <button type="button" data-action="login">Sign in</button>' : 'New to Cine-Nova? <button type="button" data-action="signup">Create an account</button>';
   document.querySelector('#auth-error').hidden = true;
   if (!dialog.open) dialog.showModal();
-  prepareSocialAuth();
   setAuthBusy(false);
 }
 function publicError(error) { return `<div class="notice error" role="alert">${e(friendlyError(error))} ${button('Try again', 'retry', 'secondary')}</div>`; }
@@ -158,12 +163,16 @@ async function loadHomeRecommendations(get, version) {
 }
 
 async function browse(params, get) {
-  const type = params.type === 'tv' ? 'tv' : 'movie';
-  const isTv = type === 'tv';
-  const browseParams = isTv ? { type } : {};
-  const noun = isTv ? 'TV shows' : 'films';
+  const requested = ['movie', 'tv'].includes(params.type) ? params.type : null;
   const collection = ['trending', 'now-playing', 'upcoming', 'discover'].includes(params.collection) ? params.collection : 'trending';
-  const featuredFeed = featuredCollection(params.window, type);
+  // Movies and TV shows are browsed together by default. Other collections are per type.
+  const scope = requested ?? (collection === 'trending' ? 'all' : 'movie');
+  const isAll = scope === 'all';
+  const isTv = scope === 'tv';
+  const type = isTv ? 'tv' : 'movie';
+  const browseParams = isAll ? {} : { type: scope };
+  const noun = isAll ? 'titles' : isTv ? 'TV shows' : 'films';
+  const featuredFeed = featuredCollection(params.window, isAll ? 'all' : type);
   const titles = { trending: [featuredFeed.title, featuredFeed.description], 'now-playing': isTv ? ['On the air.', 'TV shows airing this week.'] : ['The big-screen feeling.', 'Films currently playing around the world.'], upcoming: ['Something to look forward to.', isTv ? 'Discover TV shows with an upcoming series premiere.' : 'Discover films coming soon to the big screen.'], discover: ['Categories.', isTv ? 'Explore TV shows by genre, first air year, and rating.' : 'Explore movies by genre, release year, and rating.'] };
   const size = selectedPageSize(params);
   const options = {};
@@ -173,9 +182,11 @@ async function browse(params, get) {
     loadPage(number => get(endpoint(collection === 'discover' ? '/discover' : collection === 'trending' ? featuredFeed.path : `/${isTv ? 'tv' : 'movies'}/${collection}`, { ...options, page: number })), params.page, size),
     collection === 'discover' ? get(endpoint('/genres', { type })).catch(() => ({ genres: [] })) : null,
   ]);
-  const tabs = `<nav class="tabs" aria-label="${isTv ? 'TV show' : 'Movie'} collections">${Object.entries({ trending: 'Trending', 'now-playing': 'Now playing', upcoming: 'Coming soon', discover: 'Categories' }).map(([key, text]) => `<a class="${collection === key ? 'active' : ''}" href="${e(route('/browse', { ...browseParams, collection: key }))}">${text}</a>`).join('')}</nav>`;
+  const scopeTabs = `<nav class="tabs" aria-label="Browse movies and TV shows">${[['all', 'All'], ['movie', 'Movies'], ['tv', 'TV shows']].map(([key, text]) => `<a class="${scope === key ? 'active' : ''}" href="${e(route('/browse', key === 'all' ? {} : { type: key }))}">${text}</a>`).join('')}</nav>`;
+  const tabs = isAll ? '' : `<nav class="tabs" aria-label="${isTv ? 'TV show' : 'Movie'} collections">${Object.entries({ trending: 'Trending', 'now-playing': 'Now playing', upcoming: 'Coming soon', discover: 'Categories' }).map(([key, text]) => `<a class="${collection === key ? 'active' : ''}" href="${e(route('/browse', { ...browseParams, collection: key }))}">${text}</a>`).join('')}</nav>`;
   const filters = collection === 'discover' ? `<form class="filters" id="filter-form"><input type="hidden" name="type" value="${type}"><label>Genre<select name="genre"><option value="">All genres</option>${genres.genres.map(g => `<option value="${g.id}"${selected(g.id, params.genre)}>${e(g.name)}</option>`).join('')}</select></label><label>${isTv ? 'First air year' : 'Release year'}<input type="number" name="year" min="1000" max="9999" placeholder="Any year" value="${e(params.year || '')}"></label><label>Minimum rating<select name="min_rating">${[['', 'Any rating'], [6, '6+ / 10'], [7, '7+ / 10'], [8, '8+ / 10']].map(([v, text]) => `<option value="${v}"${selected(v, params.min_rating || '')}>${text}</option>`).join('')}</select></label><label>Sort by<select name="sort">${[['popularity', 'Most popular'], ['vote_average', 'Top rated · 30+ ratings'], ['release_date', 'Newest first']].map(([v, text]) => `<option value="${v}"${selected(v, params.sort || 'popularity')}>${text}</option>`).join('')}</select></label><button class="button primary" type="submit">Apply filters</button></form>` : collection === 'trending' ? `<div class="filters"><div class="segmented"><a class="${options.time_window === 'day' ? 'active' : ''}" href="${e(route('/browse', { ...browseParams, window: 'day' }))}">Today</a><a class="${options.time_window === 'week' ? 'active' : ''}" href="${e(route('/browse', { ...browseParams, window: 'week' }))}">This week</a></div></div>` : '';
-  return page(`${heading(isTv ? 'YOUR NEXT GREAT SHOW' : 'YOUR NEXT GREAT FILM', ...titles[collection])}${tabs}${filters}${listToolbar(`${Number(data.total_results).toLocaleString()} ${noun} to explore`, size)}${data.results.length ? grid(data.results, type, { paged: true }) : empty(`No ${noun} found.`, 'Try a different combination of filters.')}${pager(data, '/browse', { ...params, collection })}`);
+  const headingKicker = isAll ? 'MOVIES AND SHOWS, TOGETHER' : isTv ? 'YOUR NEXT GREAT SHOW' : 'YOUR NEXT GREAT FILM';
+  return page(`${heading(headingKicker, ...titles[collection])}${scopeTabs}${tabs}${filters}${listToolbar(`${Number(data.total_results).toLocaleString()} ${noun} to explore`, size)}${data.results.length ? grid(data.results, type, { paged: true }) : empty(`No ${noun} found.`, 'Try a different combination of filters.')}${pager(data, '/browse', { ...params, collection })}`);
 }
 
 async function search(params, get) {
@@ -184,7 +195,7 @@ async function search(params, get) {
   const contentSort = type === 'person' ? undefined : sort;
   const sortControl = type === 'person' ? '' : `<label class="page-size-control">Sort by<select id="search-sort-select">${[['relevance', 'Most relevant'], ['vote_average', 'Top rated'], ['popularity', 'Most popular']].map(([value, label]) => `<option value="${value}"${selected(value, sort)}>${label}</option>`).join('')}</select></label>`;
   const query = (params.query || '').trim();
-  const labels = { keyword: ['Every story starts somewhere.', 'Search a place, theme, or keyword'], movie: ['Find your next feeling.', 'Search for a film'], tv: ['One more episode.', 'Search for a TV show'], person: ['The people behind the magic.', 'Search for an actor or filmmaker'] };
+  const labels = { keyword: ['Every story starts somewhere.', 'Search a place, theme, or keyword'], movie: ['Find your next feeling', 'Search for a film'], tv: ['One more episode.', 'Search for a TV show'], person: ['The people behind the magic.', 'Search for an actor or filmmaker'] };
   const size = selectedPageSize(params);
   const data = query ? await loadPage(number => get(endpoint({ keyword: '/search/keywords', movie: '/search', tv: '/tv/search', person: '/people/search' }[type], { query, page: number, sort: contentSort }), { timeout: contentSort && contentSort !== 'relevance' ? 120000 : 20000 }), params.page, size) : null;
   const suggestions = { keyword: ['뉴욕', 'New York', 'Time travel'], movie: ['Interstellar', 'Past Lives', 'Spirited Away'], tv: ['Severance', 'Dark', 'The Bear'], person: ['Saoirse Ronan', 'Bong Joon-ho', 'Tom Hanks'] };
@@ -202,10 +213,10 @@ async function detail(type, id, get, version) {
   const trailer = data.trailer?.key ? `https://www.youtube.com/watch?v=${encodeURIComponent(data.trailer.key)}` : null;
   const duration = type === 'movie' ? (data.runtime ? `${Math.floor(data.runtime / 60)}h ${data.runtime % 60}m` : '') : `${data.number_of_seasons} seasons · ${data.number_of_episodes} episodes`;
   const genreNames = (data.genres || []).map(g => g.name).join(' · ');
-  const html = page(`<a class="detail-back" href="${type === 'tv' ? '#/browse?type=tv' : '#/browse'}">← Explore ${type === 'movie' ? 'movies' : 'TV shows'}</a><section class="detail-hero">${backdrop ? `<img class="hero-image" src="${e(backdrop)}" alt="">` : ''}${imageUrl(data.poster_path) ? `<img class="detail-poster" src="${imageUrl(data.poster_path)}" alt="${e(title)} poster">` : ''}<div class="detail-copy"><p class="eyebrow">${type === 'movie' ? 'THE MOVIE COLLECTION' : 'THE TV COLLECTION'}</p><h1>${e(title)}</h1><p class="detail-meta">${e([year(data), duration, genreNames].filter(Boolean).join(' · '))}<br>★ ${rating(data.vote_average)} / 10 on TMDB · ${Number(data.vote_count || 0).toLocaleString()} ratings</p>${data.tagline ? `<p class="tagline">${e(data.tagline)}</p>` : ''}<p class="overview">${e(data.overview || 'An overview is not available in your selected language.')}</p><div class="hero-actions">${trailer ? `<a class="button white" href="${e(trailer)}" target="_blank" rel="noopener noreferrer">${icon('play')} Watch trailer ↗</a>` : ''}${button(`${icon('plus')} Add to watchlist`, 'save', 'glass', `data-type="${type}" data-id="${id}" data-field="watchlist" data-value="true"`)}${button(`${icon('heart')} Add favorite`, 'save', 'glass', `data-type="${type}" data-id="${id}" data-field="favorite" data-value="true"`)}</div></div></section><div class="detail-layout"><section><h2>The people who bring it to life.</h2>${data.cast?.length ? castCards(data.cast) : '<p class="muted">Cast information is not available.</p>'}</section><aside class="facts"><dl><dt>Release date</dt><dd>${e(data.release_date || data.first_air_date || 'To be announced')}</dd><dt>Genres</dt><dd>${e(genreNames || 'Not listed')}</dd><dt>${type === 'movie' ? 'Running time' : 'Series status'}</dt><dd>${e(type === 'movie' ? duration || 'Not listed' : data.status || 'Not listed')}</dd></dl></aside></div><section class="reviews" id="reviews"><h2>Your take. A shared feeling.</h2><p class="muted">Loading community reviews…</p></section>${type === 'movie' ? '<section class="section" id="related"><div class="section-heading"><div><h2>Keep the feeling going.</h2><p>More stories you might connect with.</p></div></div><p class="muted">Finding related films…</p></section>' : ''}`);
+  const html = page(`<a class="detail-back" href="${type === 'tv' ? '#/browse?type=tv' : '#/browse'}">← Explore ${type === 'movie' ? 'movies' : 'TV shows'}</a><section class="detail-hero">${backdrop ? `<img class="hero-image" src="${e(backdrop)}" alt="">` : ''}${imageUrl(data.poster_path) ? `<img class="detail-poster" src="${imageUrl(data.poster_path)}" alt="${e(title)} poster">` : ''}<div class="detail-copy"><p class="eyebrow">${type === 'movie' ? 'THE MOVIE COLLECTION' : 'THE TV COLLECTION'}</p><h1>${e(title)}</h1><p class="detail-meta">${e([year(data), duration, genreNames].filter(Boolean).join(' · '))}<br>★ ${rating(data.vote_average)} / 10 on TMDB · ${Number(data.vote_count || 0).toLocaleString()} ratings</p>${data.tagline ? `<p class="tagline">${e(data.tagline)}</p>` : ''}<p class="overview">${e(data.overview || 'An overview is not available in your selected language.')}</p><div class="hero-actions">${trailer ? `<a class="button white" href="${e(trailer)}" target="_blank" rel="noopener noreferrer">${icon('play')} Watch trailer ↗</a>` : ''}${button(`${icon('plus')} Add to watchlist`, 'save', 'glass', `data-type="${type}" data-id="${id}" data-field="watchlist" data-value="true"`)}${button(`${icon('heart')} Add favorite`, 'save', 'glass', `data-type="${type}" data-id="${id}" data-field="favorite" data-value="true"`)}</div></div></section><div class="detail-layout"><section><h2>The people who bring it to life.</h2>${data.cast?.length ? castCards(data.cast) : '<p class="muted">Cast information is not available.</p>'}</section><aside class="facts"><dl><dt>Release date</dt><dd>${e(data.release_date || data.first_air_date || 'To be announced')}</dd><dt>Genres</dt><dd>${e(genreNames || 'Not listed')}</dd><dt>${type === 'movie' ? 'Running time' : 'Series status'}</dt><dd>${e(type === 'movie' ? duration || 'Not listed' : data.status || 'Not listed')}</dd></dl></aside></div><section class="reviews" id="reviews"><h2>Your take. A shared feeling.</h2><p class="muted">Loading community reviews…</p></section>${community.shell()}${type === 'movie' ? '<section class="section" id="related"><div class="section-heading"><div><h2>Keep the feeling going.</h2><p>More stories you might connect with.</p></div></div><p class="muted">Finding related films…</p></section>' : ''}`);
   reviewContext = { type, id, version };
   return { html, after: async () => {
-    const jobs = [loadReviews(get, reviewContext)];
+    const jobs = [loadReviews(get, reviewContext), version === renderVersion ? community.load(type, id) : null];
     if (type === 'movie') jobs.push((async () => {
       const results = await Promise.allSettled([get(endpoint(`/movies/${id}/recommendations`)), get(endpoint(`/movies/${id}/similar`))]);
       if (version !== renderVersion) return;
@@ -265,7 +276,8 @@ async function library(params, get) {
   const intro = heading('YOUR OWN LITTLE CINEMA', 'Keep what moves you.', 'The stories you love. The ones you’ll love next.');
   if (!api.getSession()) return page(`${intro}${empty('A space for your kind of story.', 'Sign in to save movies and TV shows, build your watchlist, and find recommendations inspired by you.', button('Sign in', 'login'))}`);
   const tab = ['watchlist', 'favorite', 'recommendations', 'reviews'].includes(params.tab) ? params.tab : 'watchlist';
-  const type = params.type === 'tv' ? 'tv' : 'movie';
+  const type = ['movie', 'tv'].includes(params.type) ? params.type : 'all';
+  const cardType = type === 'all' ? 'movie' : type;
   const tabs = `<nav class="tabs" aria-label="Your library">${Object.entries({ watchlist: 'Watchlist', favorite: 'Favorites', recommendations: 'For you', reviews: 'My reviews' }).map(([key, label]) => `<a class="${key === tab ? 'active' : ''}" href="${route('/library', { tab: key, type })}">${label}</a>`).join('')}</nav>`;
   const prefix = intro + tabs;
   if (tab === 'reviews') {
@@ -274,13 +286,13 @@ async function library(params, get) {
       return page(`${prefix}<div id="review-list">${data.results.length ? reviewCards(data.results, true) : empty('Your perspective belongs here.', 'Open any film or TV show to write your first review.', link('Find a film', '#/browse'))}</div>${reviewMore(data, '/reviews/mine', true)}`);
     } catch (error) { return page(`${prefix}${publicError(error)}`); }
   }
-  const controls = tab === 'recommendations' ? `<form class="filters" id="recommendation-form"><label>Inspired by<select name="source">${[['all', 'Favorites & watchlist'], ['favorites', 'Favorites'], ['watchlist', 'Watchlist']].map(([value, text]) => `<option value="${value}"${selected(value, params.source || 'all')}>${text}</option>`).join('')}</select></label><button class="button secondary" type="submit">Update</button></form>` : `<div class="filters"><div class="segmented"><a class="${type === 'movie' ? 'active' : ''}" href="${route('/library', { tab, type: 'movie' })}">Movies</a><a class="${type === 'tv' ? 'active' : ''}" href="${route('/library', { tab, type: 'tv' })}">TV shows</a></div></div>`;
+  const controls = tab === 'recommendations' ? `<form class="filters" id="recommendation-form"><label>Inspired by<select name="source">${[['all', 'Favorites & watchlist'], ['favorites', 'Favorites'], ['watchlist', 'Watchlist']].map(([value, text]) => `<option value="${value}"${selected(value, params.source || 'all')}>${text}</option>`).join('')}</select></label><button class="button secondary" type="submit">Update</button></form>` : `<div class="filters"><div class="segmented" role="group" aria-label="Library type">${[['all', 'All'], ['movie', 'Movies'], ['tv', 'TV shows']].map(([key, text]) => `<a class="${type === key ? 'active' : ''}" href="${route('/library', { tab, type: key })}">${text}</a>`).join('')}</div></div>`;
   const data = await loadPage(number => {
-    const path = tab === 'recommendations' ? endpoint('/account/recommendations', { source: params.source || 'all', page: number, page_size: 20 }) : endpoint(`/account/${tab}/${type === 'tv' ? 'tv' : 'movies'}`, { page: number });
+    const path = tab === 'recommendations' ? endpoint('/account/recommendations', { source: params.source || 'all', page: number, page_size: 20 }) : endpoint(`/account/${tab}/${type === 'all' ? 'all' : type === 'tv' ? 'tv' : 'movies'}`, { page: number });
     return get(path, { auth: true });
   }, params.page, size);
   const partial = tab === 'recommendations' && (data.partial || data.exclusions_complete === false) ? '<div class="notice">These recommendations use part of your saved collection. Some saved titles may still appear.</div>' : '';
-  return page(`${prefix}${controls}${listToolbar(`${Number(data.total_results).toLocaleString()} titles`, size)}${partial}${data.results.length ? grid(data.results, tab === 'recommendations' ? 'movie' : type, { paged: true, removeFrom: ['watchlist', 'favorite'].includes(tab) ? tab : undefined, reason: tab === 'recommendations' }) : empty(tab === 'recommendations' ? 'Your next favorite starts with you.' : 'A little room for something great.', tab === 'recommendations' ? 'Save movies or TV shows to your favorites or watchlist to inspire recommendations.' : 'Explore a film or show and add it to your collection.', link('Explore movies', '#/browse') + ' ' + link('Explore TV shows', '#/browse?type=tv', 'secondary'))}${pager(data, '/library', { ...params, tab, type })}`);
+  return page(`${prefix}${controls}${listToolbar(`${Number(data.total_results).toLocaleString()} titles`, size)}${partial}${data.results.length ? grid(data.results, tab === 'recommendations' ? 'movie' : cardType, { paged: true, removeFrom: ['watchlist', 'favorite'].includes(tab) ? tab : undefined, reason: tab === 'recommendations' }) : empty(tab === 'recommendations' ? 'Your next favorite starts with you.' : 'A little room for something great.', tab === 'recommendations' ? 'Save movies or TV shows to your favorites or watchlist to inspire recommendations.' : 'Explore a film or show and add it to your collection.', link('Explore movies', '#/browse') + ' ' + link('Explore TV shows', '#/browse?type=tv', 'secondary'))}${pager(data, '/library', { ...params, tab, type })}`);
 }
 
 async function account() {
@@ -299,7 +311,7 @@ async function render({ scroll = true, periodLinkId } = {}) {
   reviewContext = null;
   setAccountButton();
   const { path, params } = locationState();
-  const active = path === '/browse' && params.type === 'tv' ? 'tv' : path === '/browse' && params.collection === 'discover' ? 'categories' : path === '/' ? 'home' : path === '/browse' || path.startsWith('/movie/') ? 'browse' : path === '/library' ? 'library' : path.startsWith('/person/') ? 'person' : path.startsWith('/tv/') ? 'tv' : params.type;
+  const active = path === '/browse' && params.collection === 'discover' ? 'categories' : path === '/' ? 'home' : path === '/browse' || path.startsWith('/movie/') ? 'browse' : path === '/library' ? 'library' : path.startsWith('/person/') ? 'person' : path.startsWith('/tv/') ? 'tv' : params.type;
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (!periodLinkId) main.innerHTML = loading();
   main.setAttribute('aria-busy', 'true');
@@ -314,11 +326,6 @@ async function render({ scroll = true, periodLinkId } = {}) {
     else if (path === '/search') result = await search(params, get);
     else if (path === '/library') result = await library(params, get);
     else if (path === '/account') result = await account(get);
-    else if (path === '/phone-login') result = phonePage({ api, getClient: getSocialClient, signal, onSignedIn: () => {
-      setAccountButton();
-      notify('Welcome to your little cinema.');
-      location.hash = '#/account';
-    } });
     else if (match) result = match[1] === 'person' ? await person(match[2], get) : await detail(match[1], match[2], get, version);
     else result = page(empty('A story we couldn’t find.', 'This page doesn’t exist. There’s plenty to discover back home.', link('Back to discover', '#/')));
     if (version !== renderVersion) return;
@@ -338,13 +345,6 @@ document.addEventListener('click', async event => {
   const target = event.target.closest('[data-action]');
   if (!target || target.disabled) return;
   const action = target.dataset.action;
-  if (action === 'phone-login') {
-    if (authBusy) return;
-    dialog.close();
-    if (location.hash === '#/phone-login') return render();
-    location.hash = '#/phone-login';
-    return;
-  }
   if (action === 'login' || action === 'signup') return showAuth(action);
   if (action === 'close-auth') return dialog.close();
   if (action === 'retry') return render({ scroll: false });
@@ -405,6 +405,9 @@ document.addEventListener('click', async event => {
   } finally { target.disabled = false; setAccountButton(); }
 });
 
+document.addEventListener('click', event => { community.click(event); });
+document.addEventListener('submit', event => { community.submit(event); });
+
 document.addEventListener('submit', async event => {
   const form = event.target;
   if (!['auth-form', 'search-form', 'filter-form', 'recommendation-form', 'review-form'].includes(form.id)) return;
@@ -437,6 +440,24 @@ document.addEventListener('submit', async event => {
     errorElement.textContent = friendlyError(error);
     errorElement.hidden = false;
   } finally { if (form.id === 'auth-form') setAuthBusy(false); submit.disabled = false; submit.textContent = label; setAccountButton(); }
+});
+
+document.querySelector('#auth-forgot')?.addEventListener('click', async () => {
+  const errorElement = document.querySelector('#auth-error');
+  const email = document.querySelector('#auth-form input[name="email"]').value.trim();
+  errorElement.hidden = true;
+  if (!email) {
+    errorElement.textContent = 'Enter your email above, then press Forgot password.';
+    errorElement.hidden = false;
+    return;
+  }
+  try {
+    await api.request('/auth/password-reset', { method: 'POST', body: { email } });
+    notify('If an account exists for this email, a reset link is on its way. Check your spam folder too.');
+  } catch (error) {
+    errorElement.textContent = friendlyError(error);
+    errorElement.hidden = false;
+  }
 });
 
 for (const providerButton of dialog.querySelectorAll('[data-provider]')) {
@@ -487,9 +508,11 @@ dialog.addEventListener('close', () => { document.querySelector('#auth-password'
 const languageSelect = document.querySelector('#language-select');
 languageSelect.replaceChildren(...LANGUAGES.map(([value, label]) => new Option(label, value)));
 languageSelect.value = preferences.language;
+refreshDropdowns();
 languageSelect.addEventListener('change', () => {
   preferences.language = normalizeLanguage(languageSelect.value);
   languageSelect.value = preferences.language;
+  refreshDropdowns();
   try { localStorage.setItem('cinenova.preferences', JSON.stringify(preferences)); } catch { /* The selection still works in memory. */ }
   const { path, params } = locationState();
   if (params.page && params.page !== '1') location.hash = route(path, { ...params, page: 1 });
@@ -500,4 +523,5 @@ window.addEventListener('hashchange', () => {
   if (periodLink && periodLink.hash === location.hash) return render({ scroll: false, periodLinkId: periodLink.id });
   return render();
 });
+enhanceSelects();
 render();

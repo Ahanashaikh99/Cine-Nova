@@ -29,6 +29,9 @@ function createAuthService({ apiKey = process.env.FIREBASE_WEB_API_KEY, getAuth 
       if (!response.ok) {
         const code = String(data?.error?.message || '').split(' : ')[0];
         if (code === 'EMAIL_EXISTS') fail(409, 'EMAIL_EXISTS', 'This email is already registered');
+        // Log only Firebase's reason code (never the email or password) so support can tell a wrong
+        // password from a missing account. The member still sees the same generic message.
+        console.warn(`[auth] ${action || 'refresh'} rejected by Firebase: ${code || response.status}`);
         if (['EMAIL_NOT_FOUND', 'INVALID_PASSWORD', 'INVALID_LOGIN_CREDENTIALS', 'USER_DISABLED', 'USER_NOT_FOUND', 'TOKEN_EXPIRED', 'INVALID_REFRESH_TOKEN'].includes(code)) fail(401, 'INVALID_CREDENTIALS', 'Credentials are invalid or expired');
         if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER' || response.status === 429) fail(429, 'AUTH_RATE_LIMITED', 'Too many attempts. Try again later');
         if (code.startsWith('WEAK_PASSWORD') || code === 'PASSWORD_DOES_NOT_MEET_REQUIREMENTS') fail(400, 'WEAK_PASSWORD', 'Password does not meet the Firebase project password policy');
@@ -67,6 +70,27 @@ function createAuthService({ apiKey = process.env.FIREBASE_WEB_API_KEY, getAuth 
         fail(503, 'AUTH_UNAVAILABLE', 'Token verification is unavailable');
       }
     },
+    // Asks Firebase to email a reset link. The reply is the same whether or not the email has an account,
+    // so the form cannot be used to find out which emails are registered.
+    async resetPassword({ email }) {
+      if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) fail(400, 'INVALID_ARGUMENT', 'A valid email is required');
+      if (!apiKey) fail(503, 'AUTH_NOT_CONFIGURED', 'Set FIREBASE_WEB_API_KEY on the server');
+      const url = new URL('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode');
+      url.searchParams.set('key', apiKey);
+      const response = await fetchImpl(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestType: 'PASSWORD_RESET', email: email.trim() }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const code = String(data?.error?.message || '').split(' : ')[0];
+        console.warn(`[auth] password reset rejected by Firebase: ${code || response.status}`);
+        if (code === 'EMAIL_NOT_FOUND') return { success: true };
+        if (code === 'TOO_MANY_ATTEMPTS_TRY_LATER' || response.status === 429) fail(429, 'AUTH_RATE_LIMITED', 'Too many attempts. Try again later');
+        fail(502, 'AUTH_PROVIDER_ERROR', 'Authentication provider rejected the request');
+      }
+      return { success: true };
+    },
     async me(uid) {
       const user = await getAuth().getUser(uid);
       return { uid: user.uid, email: user.email ?? null, phoneNumber: user.phoneNumber ?? null, displayName: user.displayName ?? '', emailVerified: user.emailVerified === true };
@@ -78,5 +102,5 @@ function createAuthService({ apiKey = process.env.FIREBASE_WEB_API_KEY, getAuth 
   };
 }
 let shared;
-const authService = Object.fromEntries(['signup', 'login', 'refresh', 'verify', 'me', 'logout'].map(name => [name, (...args) => (shared ??= createAuthService())[name](...args)]));
+const authService = Object.fromEntries(['signup', 'login', 'refresh', 'verify', 'me', 'logout', 'resetPassword'].map(name => [name, (...args) => (shared ??= createAuthService())[name](...args)]));
 module.exports = { createAuthService, authService, AuthError };

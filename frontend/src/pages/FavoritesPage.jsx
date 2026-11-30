@@ -28,7 +28,11 @@ export default function FavoritesPage() {
       )}
 
       {user && loading && <p className="status">Loading your favorites…</p>}
-      {user && error && <p className="status error">{error}</p>}
+      {user && error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
 
       {user && !loading && !error && movies.length === 0 && (
         <div className="empty">

@@ -138,3 +138,19 @@ test('HTTP routes use verified identity, round-trip both lists, deny overrides a
   for (const path of ['/connection', '/session', '/authorize', '/lists', '/rated/movies']) assert.equal((await request(path)).status, 404);
   assert.equal((await request('/authorize', 'alice', {})).status, 404);
 });
+
+test('"all" lists movies and TV shows together, newest first, with paging', async () => {
+  const { library } = fixture();
+  await library.set('alice', 'favorite', input('favorite', 1, 'movie'));
+  await library.set('alice', 'favorite', input('favorite', 2, 'tv'));
+  await library.set('alice', 'favorite', input('favorite', 3, 'movie'));
+  const all = await library.list('alice', 'favorite', 'all');
+  assert.equal(all.total_results, 3);
+  assert.deepEqual(all.results.map(item => item.id), [3, 2, 1]);
+  assert.deepEqual(all.results.map(item => item.media_type), ['movie', 'tv', 'movie']);
+  const oldestFirst = await library.list('alice', 'favorite', 'all', { sortBy: 'created_at.asc' });
+  assert.deepEqual(oldestFirst.results.map(item => item.id), [1, 2, 3]);
+  const paged = await library.list('alice', 'favorite', 'all', { page: 2 });
+  assert.equal(paged.results.length, 0);
+  await assert.rejects(library.list('alice', 'favorite', 'bogus'), /Invalid collection/);
+});

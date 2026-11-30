@@ -8,6 +8,10 @@ function createAuthRouter(auth = authService, limiter = authRateLimit(), getBrow
   const router = express.Router();
   router.use(noStore);
   router.get('/config', (_req, res) => res.json(getBrowserConfig()));
+  router.post('/password-reset', limiter, async (req, res) => {
+    fields(req.body, ['email']);
+    res.status(202).json(await auth.resetPassword(req.body));
+  });
   for (const action of ['signup', 'login', 'refresh']) {
     router.post(`/${action}`, limiter, async (req, res) => {
       fields(req.body, action === 'refresh' ? ['refreshToken'] : ['email', 'password']);

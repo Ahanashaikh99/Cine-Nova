@@ -109,7 +109,11 @@ export default function TopPage() {
       {request && (
         <section className="section" aria-live="polite">
           {loading && <p className="status">Loading…</p>}
-          {error && <p className="status error">{error}</p>}
+          {error && (
+            <p className="notice error" role="alert">
+              {error}
+            </p>
+          )}
           {data && data.results.length === 0 && <p className="status">No movies found. Try different filters.</p>}
           {data && data.results.length > 0 && (
             <>
