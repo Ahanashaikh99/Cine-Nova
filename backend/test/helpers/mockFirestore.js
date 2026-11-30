@@ -13,6 +13,7 @@ function createMockDb() {
   });
 
   return {
+    runTransaction: async (action) => action({ get: ref => ref.get(), set: (ref, data) => ref.set(data) }),
     collection: (name) => ({
       doc: (id) => ({
         id,

@@ -3,7 +3,7 @@ const { searchSort } = require('./searchSort');
 
 const CATALOG_METHODS = ['searchPeople', 'getPersonDetails', 'getPersonCredits', 'searchTv', 'getTvDetails',
   'getTrendingMovies', 'getRegionalPopularMovies', 'getNowPlayingMovies', 'getUpcomingMovies', 'getSimilarMovies', 'getMovieRecommendations',
-  'getMovieReviews', 'getTvReviews', 'getTrendingTv', 'getNowPlayingTv', 'getUpcomingTv', 'discoverTv', 'getTvGenres',
+  'getMovieReviews', 'getTvReviews', 'getTrendingTv', 'getTrendingAll', 'getNowPlayingTv', 'getUpcomingTv', 'discoverTv', 'getTvGenres',
   'getTvRecommendations', 'getSimilarTv'];
 
 function createCatalogMethods({ request, number, language, optionsObject, invalid, badResponse, movieSummary, searchPages }) {
@@ -106,6 +106,14 @@ function createCatalogMethods({ request, number, language, optionsObject, invali
       })) };
   }
   return {
+    // Movies and TV shows together. TMDb also returns people in this feed, which are dropped.
+    async getTrendingAll(timeWindow = 'day', options = {}) {
+      if (!['day', 'week'].includes(timeWindow)) invalid('timeWindow must be day or week');
+      const data = await request(`/trending/all/${timeWindow}`, paging(options), validatePage(item =>
+        (['movie', 'tv'].includes(item.media_type) ? media(item, item.media_type) : item.media_type === 'person')));
+      const results = data.results.filter(item => item.media_type === 'movie' || item.media_type === 'tv');
+      return pageResult({ ...data, results }, item => summary(item, item.media_type));
+    },
     async getTrendingTv(timeWindow = 'day', options = {}) {
       if (!['day', 'week'].includes(timeWindow)) invalid('timeWindow must be day or week');
       return tvList(`/trending/tv/${timeWindow}`, paging(options));

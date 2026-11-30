@@ -17,7 +17,7 @@ function createAccountRouter({ auth = authService, library = libraryService, rec
     res.json(await recommendations.recommend(req.user.uid, req.query));
   });
   for (const field of ['favorite', 'watchlist']) {
-    for (const [path, type] of [['movies', 'movie'], ['tv', 'tv']]) {
+    for (const [path, type] of [['movies', 'movie'], ['tv', 'tv'], ['all', 'all']]) {
       router.get(`/${field}/${path}`, async (req, res) => {
         fields(req.query, ['page', 'language', 'sort_by']);
         res.json(await library.list(req.user.uid, field, type, { page: req.query.page, language: req.query.language, sortBy: req.query.sort_by }));

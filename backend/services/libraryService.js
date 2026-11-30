@@ -48,13 +48,17 @@ function createLibraryService({ store = createLibraryStore(), client = tmdb } = 
       return { success: true, media_type: type, media_id: id, [field]: input[field] };
     },
     async list(uid, field, type, options = {}) {
-      scope(field, type);
+      if (type === 'all') {
+        if (!['favorite', 'watchlist'].includes(field)) invalid('Invalid collection or media type');
+      } else {
+        scope(field, type);
+      }
       object(options, ['page', 'sortBy', 'language']);
       language(options.language);
       const page = integer(options.page ?? 1, 500, 'page');
       const sortBy = options.sortBy ?? 'created_at.desc';
       if (!['created_at.asc', 'created_at.desc'].includes(sortBy)) invalid('Invalid sort order');
-      return store.list(uid, field, type, { page, sortBy });
+      return type === 'all' ? store.listAll(uid, field, { page, sortBy }) : store.list(uid, field, type, { page, sortBy });
     },
   };
 }

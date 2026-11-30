@@ -31,12 +31,14 @@ test('movie and TV browsing retain media type across tabs, filters, periods and 
     fetch: async input => {
       const url = new URL(input, location.origin); requests.push(url);
       const isTv = url.pathname.includes('/tv/') || url.searchParams.get('type') === 'tv';
+      // The combined trending feed alternates movies and TV shows, like TMDb does.
+      const mixedTv = index => (url.pathname.endsWith('/trending/all') ? index % 2 === 1 : isTv);
       const page = Number(url.searchParams.get('page') || 1);
       const data = url.pathname.endsWith('/genres') ? { genres: [{ id: 10765, name: 'Sci-Fi & Fantasy' }] }
         : { page, total_pages: empty ? 0 : 3, total_results: empty ? 0 : 60,
           results: empty ? [] : Array.from({ length: 20 }, (_, index) => ({ id: (page - 1) * 20 + index + 1,
-            ...(isTv ? { name: 'Test series', first_air_date: '2026-01-01' } : { title: 'Test film', release_date: '2026-01-01' }),
-            ...(url.pathname.endsWith('/keywords') ? { media_type: index % 2 ? 'tv' : 'movie', match_reasons: ['keyword', 'overview'], matched_overview: '<script>New York</script>' } : {}) })) };
+            ...(mixedTv(index) ? { name: 'Test series', first_air_date: '2026-01-01' } : { title: 'Test film', release_date: '2026-01-01' }),
+            ...(url.pathname.endsWith('/keywords') || url.pathname.endsWith('/trending/all') ? { media_type: (url.pathname.endsWith('/keywords') ? index % 2 === 1 : mixedTv(index)) ? 'tv' : 'movie' } : {}), ...(url.pathname.endsWith('/keywords') ? { match_reasons: ['keyword', 'overview'], matched_overview: '<script>New York</script>' } : {}) })) };
       return new Response(JSON.stringify(data));
     },
   };
@@ -58,16 +60,24 @@ test('movie and TV browsing retain media type across tabs, filters, periods and 
     return settled();
   }
   const html = readFileSync(resolve(frontend, 'index.html'), 'utf8');
-  assert.match(html, /href="#\/browse\?type=tv" data-nav="tv"/);
+  assert.match(html, /href="#\/browse" data-nav="browse">Browse</);
+  assert.doesNotMatch(html, /data-nav="tv"/);
   await import(pathToFileURL(resolve(frontend, 'app.mjs')).href);
   await settled();
+  const allOutput = await navigate('#/browse');
+  assert.equal(requests[0].pathname, '/api/trending/all');
+  assert.match(allOutput, /MOVIES AND SHOWS, TOGETHER/);
+  assert.match(allOutput, /href="#\/movie\/1"/);
+  assert.match(allOutput, /href="#\/tv\/2"/);
+  assert.equal(requests[0].pathname, '/api/trending/all');
+  await navigate('#/browse?type=tv');
   assert.equal(requests[0].pathname, '/api/tv/trending');
   assert.equal(requests[0].searchParams.get('time_window'), 'week');
   assert.match(main.innerHTML, /YOUR NEXT GREAT SHOW/);
   assert.match(main.innerHTML, /href="#\/tv\/1"/);
   for (const label of ['Trending', 'Now playing', 'Coming soon', 'Categories']) assert.ok(main.innerHTML.includes(`>${label}</a>`));
   assert.match(main.innerHTML, /type=tv&amp;window=day/);
-  assert.equal(nav.find(node => node.dataset.nav === 'tv').attributes['aria-current'], 'page');
+  assert.equal(nav.find(node => node.dataset.nav === 'browse').attributes['aria-current'], 'page');
   for (const collection of ['now-playing', 'upcoming']) {
     const output = await navigate(`#/browse?type=tv&collection=${collection}`);
     assert.equal(requests[0].pathname, `/api/tv/${collection}`);
@@ -101,7 +111,7 @@ test('movie and TV browsing retain media type across tabs, filters, periods and 
   empty = true;
   assert.match(await navigate('#/browse?type=tv&collection=upcoming'), /No TV shows found/);
   empty = false;
-  const movies = await navigate('#/browse');
+  const movies = await navigate('#/browse?type=movie');
   assert.equal(requests[0].pathname, '/api/movies/trending');
   assert.match(movies, /YOUR NEXT GREAT FILM/);
   assert.match(movies, /href="#\/movie\/1"/);

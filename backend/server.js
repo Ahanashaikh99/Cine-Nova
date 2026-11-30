@@ -10,6 +10,7 @@ const { createAuthRouter } = require('./routes/auth');
 const { createAccountRouter } = require('./routes/account');
 const { createCatalogRouter } = require('./routes/catalog');
 const { createReviewsRouter } = require('./routes/reviews');
+const { createCommunityRouter } = require('./routes/community');
 const favoritesRouter = require("./routes/favorites"); // Simran (Favorites list)
 
 // Routes
@@ -77,6 +78,7 @@ app.use('/api/auth', createAuthRouter());
 app.use('/api/account', createAccountRouter());
 app.use('/api/reviews', createReviewsRouter());
 app.use("/api/favorites", favoritesRouter);
+app.use("/api/community", createCommunityRouter());
 app.use('/api', createCatalogRouter());
 
 // 404 & Central Error Handling Middleware
