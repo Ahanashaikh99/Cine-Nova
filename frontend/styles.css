@@ -148,3 +148,7 @@ main:focus-visible{outline:none}.detail-layout>*,.review-layout>*,.account-grid>
 /* Sign-in dialog: "Forgot password?" link sits under the password field. */
 .auth-forgot{margin:-4px 0 12px;text-align:right}
 .auth-forgot button{font-size:13px}
+
+/* Sign-in button: white outlined user icon. */
+.nav-account .account-icon{display:inline-flex;color:#fff}
+.nav-account .account-icon svg{width:18px;height:18px;display:block}
